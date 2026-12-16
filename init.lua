@@ -24,7 +24,7 @@ function BatUI.init()
     end
   end)
 
-  -- 4. Send Batclient magic handshake (\27bc 1\n\27<vbcp/1.0>) upon connecting
+  -- 4. Send Batclient magic handshake (\27bc 1\n\27<vbcp/1.0>) strictly upon connecting
   if BatUI.connectHandlerId then
     killAnonymousEventHandler(BatUI.connectHandlerId)
   end
@@ -34,7 +34,17 @@ function BatUI.init()
     end)
   end)
 
-  -- 5. In-game alias to adjust map & room description font size live (e.g., "mapfont 11")
+  -- 5. Clean up C++ delimiter hooks if the package is uninstalled
+  if BatUI.uninstallHandlerId then
+    killAnonymousEventHandler(BatUI.uninstallHandlerId)
+  end
+  BatUI.uninstallHandlerId = registerAnonymousEventHandler("sysUninstallPackage", function(_, pkgName)
+    if pkgName == "BatMUD_UI" and clearCustomEscapeDelimiters then
+      clearCustomEscapeDelimiters()
+    end
+  end)
+
+  -- 6. In-game alias to adjust map & room description font size live (e.g., "mapfont 11")
   if BatUI.fontAliasId then
     killAlias(BatUI.fontAliasId)
   end
@@ -42,12 +52,48 @@ function BatUI.init()
     BatUI.setMapFontSize(matches[2])
     send("look", false)
   end)
+
+  -- 7. Expand @partytarget and @target in outgoing commands before sending to BatMUD
+  if BatUI.sendHandlerId then
+    killAnonymousEventHandler(BatUI.sendHandlerId)
+  end
+  BatUI.sendHandlerId = registerAnonymousEventHandler("sysDataSendRequest", function(_, cmd)
+    if not cmd or (not cmd:find("@partytarget", 1, true) and not cmd:find("@target", 1, true)) then
+      return
+    end
+    if not BatUI.partyTarget or BatUI.partyTarget == "" then
+      cecho("\n<yellow>[BatUI] No party target selected! Click a party member in the 3x3 grid or use 'pt <name>'.\n")
+      denyCurrentSend()
+      return
+    end
+    local expanded = cmd:gsub("@partytarget", BatUI.partyTarget):gsub("@target", BatUI.partyTarget)
+    denyCurrentSend()
+    send(expanded, false)
+  end)
+
+  -- 8. Optional command-line party target helper: "pt" (show) or "pt <name>" (set/clear)
+  if BatUI.ptAliasId then
+    killAlias(BatUI.ptAliasId)
+  end
+  BatUI.ptAliasId = tempAlias("^pt(.*)$", function()
+    local rest = matches[2] or ""
+    if rest ~= "" and not rest:match("^%s") then
+      send("pt" .. rest, false)
+      return
+    end
+    local arg = rest:match("^%s*(.-)%s*$") or ""
+    if arg == "" then
+      if BatUI.partyTarget then
+        cecho(string.format("\n<cyan>[BatUI] Current party target: <white>%s <gray>(use 'pt clear' to unset)\n", BatUI.partyTarget))
+      else
+        cecho("\n<yellow>[BatUI] No party target selected. Click a party cell or type 'pt <name>'.\n")
+      end
+    elseif arg:lower() == "clear" or arg:lower() == "none" then
+      BatUI.setPartyTarget(nil)
+    else
+      BatUI.setPartyTarget(arg)
+    end
+  end)
 end
 
 BatUI.init()
-
-if isConnected and isConnected() then
-  tempTimer(0.5, function()
-    send("\27bc 1\n\27<vbcp/1.0>", false)
-  end)
-end

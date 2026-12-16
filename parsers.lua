@@ -2,16 +2,22 @@ BatUI = BatUI or {}
 BatUI.State = BatUI.State or {
   vitals = { hp = 0, hpmax = 1, sp = 0, spmax = 1, ep = 0, epmax = 1 },
   party = {},
+  partyGrid = { {}, {}, {} },
   prots = {},
 }
 
 -- Helper: Render a single party member card into the 3x3 grid
 local function refreshPartySlot(x, y, member)
+  BatUI.State.partyGrid = BatUI.State.partyGrid or { {}, {}, {} }
+  BatUI.State.partyGrid[y] = BatUI.State.partyGrid[y] or {}
+  BatUI.State.partyGrid[y][x] = member and member.name or nil
+
   local slot = BatUI.GUI.partySlots[y] and BatUI.GUI.partySlots[y][x]
   if not slot then return end
 
   if not member then
     slot:echo(string.format("<center><span style='color:#4c566a'>[%d,%d] Empty</span></center>", x, y))
+    if BatUI.refreshPartyHighlights then BatUI.refreshPartyHighlights() end
     return
   end
 
@@ -27,8 +33,8 @@ local function refreshPartySlot(x, y, member)
     "<b>%s</b><br>HP: %d/%d<br>SP: %d/%d<br>%s",
     member.name, member.hp, member.maxhp, member.sp, member.maxsp, statusLine
   ))
+  if BatUI.refreshPartyHighlights then BatUI.refreshPartyHighlights() end
 end
-
 
 -- Dispatch table indexed by 2-digit BatMUD control code
 BatUI.Handlers = {
