@@ -29,4 +29,3 @@ You can download and run the pre-built PR test snapshots directly (no installati
 ## License & Disclosure
 - Released under the **MIT License**.
 - Built with assistance from Google Gemini and tested live on BatMUD.
-- Contributions and Pull Requests for additional widgets (clickable exits, custom themes, party targeting) are welcome!
