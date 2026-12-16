@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE MudletPackage>
+<MudletPackage version="1.001">
+  <ScriptPackage>
+    <ScriptGroup isActive="yes" isFolder="yes">
+      <name>BatMUD_UI</name>
+      <packageName>BatMUD_UI</packageName>
+      <script></script>
+      <eventHandlerList />
+      <Script isActive="yes" isFolder="no">
+        <name>ui_layout</name>
+        <packageName></packageName>
+        <script>dofile(getMudletHomeDir() .. "/BatMUD_UI/ui_layout.lua")</script>
+        <eventHandlerList />
+      </Script>
+      <Script isActive="yes" isFolder="no">
+        <name>parsers</name>
+        <packageName></packageName>
+        <script>dofile(getMudletHomeDir() .. "/BatMUD_UI/parsers.lua")</script>
+        <eventHandlerList />
+      </Script>
+      <Script isActive="yes" isFolder="no">
+        <name>init</name>
+        <packageName></packageName>
+        <script>dofile(getMudletHomeDir() .. "/BatMUD_UI/init.lua")</script>
+        <eventHandlerList />
+      </Script>
+    </ScriptGroup>
+  </ScriptPackage>
+</MudletPackage>
