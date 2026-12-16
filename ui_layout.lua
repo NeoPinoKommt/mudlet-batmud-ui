@@ -35,6 +35,46 @@ function BatUI.setMapFontSize(size)
   cecho(string.format("\n<green>[BatUI] Map font size set to %d (Sidebar: %dpx, Map height: %dpx).\n", size, sideWidth, mapHeight))
 end
 
+--client-side party targeting
+BatUI.partyTarget = BatUI.partyTarget or nil
+partytarget = BatUI.partyTarget
+
+function BatUI.refreshPartyHighlights()
+  if not BatUI.GUI.partySlots then return end
+  for y = 1, 3 do
+    for x = 1, 3 do
+      local cell = BatUI.GUI.partySlots[y] and BatUI.GUI.partySlots[y][x]
+      local occupant = BatUI.State and BatUI.State.partyGrid and BatUI.State.partyGrid[y] and BatUI.State.partyGrid[y][x]
+      if cell then
+        if occupant and BatUI.partyTarget and occupant:lower() == BatUI.partyTarget:lower() then
+          cell:setStyleSheet("background-color: #1e2d3d; border: 2px solid #88c0d0; color: #eceff4; font-size: 9pt; padding: 2px;")
+        else
+          cell:setStyleSheet("background-color: #16181d; border: 1px solid #2e3440; color: #d8dee9; font-size: 9pt; padding: 3px;")
+        end
+      end
+    end
+  end
+end
+
+function BatUI.setPartyTarget(name, silent)
+  if not name or name == "" then
+    BatUI.partyTarget = nil
+    partytarget = nil
+    BatUI.refreshPartyHighlights()
+    if not silent then
+      cecho("\n<yellow>[BatUI] Party target cleared.\n")
+    end
+    return
+  end
+
+  BatUI.partyTarget = name:lower()
+  partytarget = BatUI.partyTarget
+  BatUI.refreshPartyHighlights()
+  if not silent then
+    cecho(string.format("\n<cyan>[BatUI] Party target set to: <white>%s\n", BatUI.partyTarget))
+  end
+end
+
 function BatUI.buildLayout()
   BatUI.loadConfig()
 
@@ -114,9 +154,20 @@ function BatUI.buildLayout()
       local cell = Geyser.Label:new({ name = string.format("BatUI_Party_%d_%d", x, y) }, row)
       cell:setStyleSheet("background-color: #16181d; border: 1px solid #2e3440; color: #d8dee9; font-size: 9pt; padding: 3px;")
       cell:echo(string.format("<center><span style='color:#4c566a'>[%d,%d] Empty</span></center>", x, y))
+      local slotX, slotY = x, y
+      cell:setClickCallback(function()
+        local occupant = BatUI.State and BatUI.State.partyGrid and BatUI.State.partyGrid[slotY] and BatUI.State.partyGrid[slotY][slotX]
+        if not occupant then return end
+        if BatUI.partyTarget and BatUI.partyTarget:lower() == occupant:lower() then
+          BatUI.setPartyTarget(nil)
+        else
+          BatUI.setPartyTarget(occupant)
+        end
+      end)
       BatUI.GUI.partySlots[y][x] = cell
     end
   end
+
 
   -- 4. Active Prots & Buff Timers Panel (Code 64)
   BatUI.GUI.protWin = Geyser.Label:new({

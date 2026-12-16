@@ -26,6 +26,18 @@ You can download and run the pre-built PR test snapshots directly (no installati
 ## Commands
 - **`mapfont <size>`** — Changes the font size of the side-by-side map and room description windows from the command line (for example, `mapfont 10` or `mapfont 12`). Your chosen size is saved automatically across sessions.
 
+## Party Targeting (`@partytarget` / `@target`)
+Click any occupied member card in the **3×3 Party Formation Grid** to select (or click again to deselect) your active client-side party target—highlighted with a cyan border.
+
+- **Instant & zero round-trip lag:** Clicking between party members in a chaotic raid updates `BatUI.partyTarget` (and global `partytarget`) locally in 0 ms without sending `party target <name>` commands to the server.
+- **Works with every spell, skill, and alias:** Any command containing **`@partytarget`** or **`@target`** (for example, `cast 'cure serious wounds' @partytarget` or `cast 'heal' @target`) automatically substitutes the selected member's name before sending to BatMUD. You can also reference `BatUI.partyTarget` or `partytarget` directly in your own Mudlet Lua scripts and keybindings.
+- **Safe fallback:** If you use `@partytarget` or `@target` when no party member is selected yet, `BatUI` warns you locally and blocks sending an incomplete command to the server.
+
+### Party Target Commands
+- **`pt`** — Displays your currently selected party target.
+- **`pt <name>`** — Manually sets your client-side party target to `<name>`.
+- **`pt clear`** — Clears the active party target.
+
 ## License & Disclosure
 - Released under the **MIT License**.
 - Built with assistance from Google Gemini and tested live on BatMUD.
