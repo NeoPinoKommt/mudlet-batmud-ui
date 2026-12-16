@@ -1,0 +1,6 @@
+mpackage = "BatMUD_UI"
+author = "Borsio"
+title = "BatMUD UI"
+description = "Custom UI for BatMUD"
+version = "1.0.0"
+created = "2026-12-15T17:00:00+0200"
