@@ -28,20 +28,30 @@ You can download and run the pre-built PR test snapshots directly (no installati
 2. Drag and drop the new `.mpackage` onto the Mudlet window (Mudlet will automatically replace the previous version).
 3. **Disconnect and reconnect (`Alt+R`)** to refresh the UI layout and reload all active game state from BatMUD.
 
-## Commands
-- **`mapfont <size>`** — Changes the font size of the side-by-side map and room description windows from the command line (for example, `mapfont 10` or `mapfont 12`). Your chosen size is saved automatically across sessions.
-
-## Party Targeting (`@partytarget` / `@target`)
+## Party Targeting (`@partytarget`)
 Click any occupied member card in the **3×3 Party Formation Grid** to select (or click again to deselect) your active client-side party target—highlighted with a cyan border.
 
-- **Instant & zero round-trip lag:** Clicking between party members in a chaotic raid updates `BatUI.partyTarget` (and global `partytarget`) locally in 0 ms without sending `party target <name>` commands to the server.
-- **Works with every spell, skill, and alias:** Any command containing **`@partytarget`** or **`@target`** (for example, `cast 'cure serious wounds' @partytarget` or `cast 'heal' @target`) automatically substitutes the selected member's name before sending to BatMUD. You can also reference `BatUI.partyTarget` or `partytarget` directly in your own Mudlet Lua scripts and keybindings.
-- **Safe fallback:** If you use `@partytarget` or `@target` when no party member is selected yet, `BatUI` warns you locally and blocks sending an incomplete command to the server.
+- **Works with every spell, skill, and alias:** Any command containing **`@partytarget`** (for example, `cast 'cure serious wounds' @partytarget`) automatically substitutes the selected member's name before sending to BatMUD. You can also reference `BatUI.partyTarget` or `partytarget` directly in your own Mudlet Lua scripts and keybindings.
+- **Safe fallback:** If you use `@partytarget` when no party member is selected yet, `BatUI` warns you locally and blocks sending an incomplete command to the server.
 
-### Party Target Commands
-- **`pt`** — Displays your currently selected party target.
-- **`pt <name>`** — Manually sets your client-side party target to `<name>`.
-- **`pt clear`** — Clears the active party target.
+## Enemy Targeting (`@target` / `@lasttarget`)
+`BatMUD_UI` automatically tracks your active combat target from BatMUD's target health bar protocol (code `70`).
+
+- **Auto-sync with combat:** Whenever you fight an enemy or run BatMUD's `target <mob>` command, the sidebar **Target Health Bar** updates and **`@target`** (and **`@lasttarget`**) automatically store the enemy's name (`BatUI.target` / global `target`).
+- **Pre-setting & sharing targets while resting:** If your party retreats to rest, `@lasttarget` remembers your previous enemy so a leader can announce it on party channel (for example, `party say Next target: @lasttarget`). Party members can pre-load `@target` locally with **`mt <name>`** (such as `mt orc chieftain`) and bind a Mudlet hotkey to `target @target` or `cast 'lava blast' at @target` to re-engage the instant they step back into the room.
+- **Client-side pre-loading:** Pre-setting with `mt <name>` stores `@target` locally and will not update the server's Target Health Bar until you re-engage or send `target <name>` to BatMUD.
+
+## Commands
+
+| Command | Description |
+| :--- | :--- |
+| **`mapfont <size>`** | Changes the font size of the side-by-side map and room description windows (e.g., `mapfont 10` or `mapfont 12`). Saved automatically across sessions. |
+| **`pt`** | Displays your currently selected `@partytarget`. |
+| **`pt <name>`** | Manually sets your client-side `@partytarget` to `<name>`. |
+| **`pt clear`** | Clears the active `@partytarget`. |
+| **`mt`** | Displays your active `@target` and remembered `@lasttarget`. |
+| **`mt <name>`** | Manually pre-sets `@target` and `@lasttarget` to `<name>`. |
+| **`mt clear`** | Clears both `@target` and `@lasttarget`. |
 
 ## License & Disclosure
 - Released under the **MIT License**.
