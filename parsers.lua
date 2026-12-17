@@ -219,16 +219,24 @@ BatUI.Handlers = {
     end
   end,
 
-  -- 70: Combat target health gauge
+  -- 70: Combat target health gauge & automatic @target / @lasttarget tracking
   ["70"] = function(_, body)
-    local target, pct = body:match("^(%S+)%s+(%d+)$")
+    local targetName, pct = body:match("^(%S+)%s+(%d+)$")
     pct = tonumber(pct) or 0
-    if not target or (target == "0" and pct == 0) then
+    if not targetName or (targetName == "0" and pct == 0) then
+      BatUI.target = nil
+      target = nil
       BatUI.GUI.targetBar:setValue(0, 100, "No Target")
     else
-      BatUI.GUI.targetBar:setValue(pct, 100, string.format("Target: %s (%d%%)", target, pct))
+      local cleanTarget = targetName:gsub("_", " ")
+      BatUI.target = cleanTarget
+      BatUI.lastTarget = cleanTarget
+      target = cleanTarget
+      lasttarget = cleanTarget
+      BatUI.GUI.targetBar:setValue(pct, 100, string.format("Target: %s (%d%%)", cleanTarget, pct))
     end
   end,
+
 }
 
 -- Helper: Redraws all active effects from code 64 with live MM:SS countdowns

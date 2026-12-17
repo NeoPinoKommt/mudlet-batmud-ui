@@ -53,20 +53,45 @@ function BatUI.init()
     send("look", false)
   end)
 
-  -- 7. Expand @partytarget and @target in outgoing commands before sending to BatMUD
+  -- 7. Expand @partytarget, @target, and @lasttarget in outgoing commands before sending to BatMUD
   if BatUI.sendHandlerId then
     killAnonymousEventHandler(BatUI.sendHandlerId)
   end
   BatUI.sendHandlerId = registerAnonymousEventHandler("sysDataSendRequest", function(_, cmd)
-    if not cmd or (not cmd:find("@partytarget", 1, true) and not cmd:find("@target", 1, true)) then
+    if not cmd then return end
+    local hasParty = cmd:find("@partytarget", 1, true)
+    local hasTarget = cmd:find("@target", 1, true)
+    local hasLastTarget = cmd:find("@lasttarget", 1, true)
+    if not hasParty and not hasTarget and not hasLastTarget then
       return
     end
-    if not BatUI.partyTarget or BatUI.partyTarget == "" then
+
+    if hasParty and (not BatUI.partyTarget or BatUI.partyTarget == "") then
       cecho("\n<yellow>[BatUI] No party target selected! Click a party member in the 3x3 grid or use 'pt <name>'.\n")
       denyCurrentSend()
       return
     end
-    local expanded = cmd:gsub("@partytarget", BatUI.partyTarget):gsub("@target", BatUI.partyTarget)
+    if hasTarget and (not BatUI.target or BatUI.target == "") then
+      cecho("\n<yellow>[BatUI] No enemy target active! Engage a target or use 'mt <name>'.\n")
+      denyCurrentSend()
+      return
+    end
+    if hasLastTarget and (not BatUI.lastTarget or BatUI.lastTarget == "") then
+      cecho("\n<yellow>[BatUI] No previous enemy target recorded yet.\n")
+      denyCurrentSend()
+      return
+    end
+
+    local expanded = cmd
+    if hasParty then
+      expanded = expanded:gsub("@partytarget", BatUI.partyTarget)
+    end
+    if hasTarget then
+      expanded = expanded:gsub("@target", BatUI.target)
+    end
+    if hasLastTarget then
+      expanded = expanded:gsub("@lasttarget", BatUI.lastTarget)
+    end
     denyCurrentSend()
     send(expanded, false)
   end)
@@ -95,5 +120,35 @@ function BatUI.init()
     end
   end)
 end
+
+  -- 9. Optional command-line enemy target helper: "mt" (show), "mt <name>" (pre-set), or "mt clear"
+  if BatUI.mtAliasId then
+    killAlias(BatUI.mtAliasId)
+  end
+  BatUI.mtAliasId = tempAlias("^mt(.*)$", function()
+    local rest = matches[2] or ""
+    if rest ~= "" and not rest:match("^%s") then
+      send("mt" .. rest, false)
+      return
+    end
+    local arg = rest:match("^%s*(.-)%s*$") or ""
+    if arg == "" then
+      local cur = BatUI.target or "none"
+      local prev = BatUI.lastTarget or "none"
+      cecho(string.format("\n<cyan>[BatUI] Current @target: <white>%s <gray>| @lasttarget: <white>%s\n", cur, prev))
+    elseif arg:lower() == "clear" or arg:lower() == "none" then
+      BatUI.target = nil
+      BatUI.lastTarget = nil
+      target = nil
+      lasttarget = nil
+      cecho("\n<yellow>[BatUI] Enemy target cleared.\n")
+    else
+      BatUI.target = arg
+      BatUI.lastTarget = arg
+      target = arg
+      lasttarget = arg
+      cecho(string.format("\n<cyan>[BatUI] Enemy target pre-set to: <white>%s\n", arg))
+    end
+  end)
 
 BatUI.init()
