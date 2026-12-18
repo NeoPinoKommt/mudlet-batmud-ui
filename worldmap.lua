@@ -315,19 +315,42 @@ function BatUI.buildWorldMapWindow()
   BatUI.GUI.worldMapCanvas:setStyleSheet("background-color: #0d0f14; color: #88c0d0; font-size: 10pt;")
   BatUI.GUI.worldMapCanvas:echo("<center>Walk on the overworld to explore, or drop continent PNGs into BatMUD_UI_data/maps/</center>")
 
-  -- Mouse-wheel zoom directly over the map canvas (clamped between worldmapMinZoom and worldmapMaxZoom)
+  -- Standard 120-unit notch accumulator (filters sub-notch rebound jitter with zero clock dependencies)
   if BatUI.GUI.worldMapCanvas.setWheelCallback then
+    local wheelAccum = 0
+
     BatUI.GUI.worldMapCanvas:setWheelCallback(function(event)
-      local delta = (event and event.angleDeltaY) or 0
+      local delta = 0
+      if type(event) == "table" then
+        delta = event.angleDeltaY or (event.angleDelta and event.angleDelta.y) or event.y or 0
+      elseif type(event) == "number" then
+        delta = event
+      end
       if delta == 0 then return end
+
+      wheelAccum = wheelAccum + delta
+      local step = 0
+      if wheelAccum >= 120 then
+        step = 1
+        wheelAccum = wheelAccum - 120
+      elseif wheelAccum <= -120 then
+        step = -1
+        wheelAccum = wheelAccum + 120
+      end
+      if step == 0 then return end
+
       local minZ = BatUI.worldmapMinZoom or 1
       local maxZ = BatUI.worldmapMaxZoom or 8
       local curZ = BatUI.WorldMap.zoom or 3
-      local nextZ = (delta > 0) and (curZ + 1) or (curZ - 1)
-      nextZ = math.max(minZ, math.min(maxZ, nextZ))
+      local nextZ = math.max(minZ, math.min(maxZ, curZ + step))
+
       if nextZ ~= curZ then
         BatUI.WorldMap.zoom = nextZ
-        BatUI.scheduleWorldMapRefresh()
+        local loc = BatUI.State and BatUI.State.location
+        if loc and loc.continent then
+          BatUI.WorldMap.dirty[loc.continent:lower()] = true
+        end
+        BatUI.refreshWorldMap(true)
       end
     end)
   end
@@ -363,9 +386,11 @@ function BatUI.refreshWorldMap(forceRebuild)
     return
   end
 
+  local curZoom = BatUI.WorldMap.zoom or 3
   local fogBmp = string.format("%s/world_%s.bmp", BatUI.WorldMapDir, cont)
-  if forceRebuild or BatUI.WorldMap.dirty[cont] or not io.exists(fogBmp) then
+  if forceRebuild or BatUI.WorldMap.dirty[cont] or BatUI.WorldMap.lastRenderedZoom ~= curZoom or not io.exists(fogBmp) then
     BatUI.renderContinentMap(cont)
+    BatUI.WorldMap.lastRenderedZoom = curZoom
   end
 
   if io.exists(fogBmp) then
