@@ -21,6 +21,10 @@ function BatUI.init()
   -- 2. Build Geyser gauges, consoles, and 3x3 party grid
   BatUI.buildLayout()
 
+  if BatUI.loadWorldMap then
+    BatUI.loadWorldMap()
+  end
+
   -- 3. Register single fast event handler for sysCustomEscapeEvent
   if BatUI.eventHandlerId then
     killAnonymousEventHandler(BatUI.eventHandlerId)
@@ -53,7 +57,17 @@ function BatUI.init()
     end
   end)
 
-  -- 6. In-game alias to adjust map & room description font size live (e.g., "mapfont 11")
+  -- 6. Save explored overworld tiles on disconnect
+  if BatUI.worldmapSaveHandlerId then
+    killAnonymousEventHandler(BatUI.worldmapSaveHandlerId)
+  end
+  BatUI.worldmapSaveHandlerId = registerAnonymousEventHandler("sysDisconnectionEvent", function()
+    if BatUI.saveWorldMap then
+      BatUI.saveWorldMap()
+    end
+  end)
+
+  -- 7. In-game alias to adjust map & room description font size live (e.g., "mapfont 11")
   if BatUI.fontAliasId then
     killAlias(BatUI.fontAliasId)
   end
@@ -62,7 +76,7 @@ function BatUI.init()
     send("look", false)
   end)
 
-  -- 7. Expand @partytarget, @target, and @lasttarget in outgoing commands before sending to BatMUD
+  -- 8. Expand @partytarget, @target, and @lasttarget in outgoing commands before sending to BatMUD
   if BatUI.sendHandlerId then
     killAnonymousEventHandler(BatUI.sendHandlerId)
   end
@@ -105,7 +119,7 @@ function BatUI.init()
     send(expanded, false)
   end)
 
-  -- 8. Optional command-line party target helper: "pt" (show) or "pt <name>" (set/clear)
+  -- 9. Optional command-line party target helper: "pt" (show) or "pt <name>" (set/clear)
   if BatUI.ptAliasId then
     killAlias(BatUI.ptAliasId)
   end
@@ -129,7 +143,7 @@ function BatUI.init()
     end
   end)
 
-  -- 9. Optional command-line enemy target helper: "mt" (show), "mt <name>" (pre-set), or "mt clear"
+  -- 10. Optional command-line enemy target helper: "mt" (show), "mt <name>" (pre-set), or "mt clear"
   if BatUI.mtAliasId then
     killAlias(BatUI.mtAliasId)
   end
@@ -159,7 +173,7 @@ function BatUI.init()
     end
   end)
 
-  -- 10. Optional indoor 2D mapper helper: "mapfix" redraws special-exit dotted lines after dragging rooms
+  -- 11. Optional indoor 2D mapper helper: "mapfix" redraws special-exit dotted lines after dragging rooms
   if BatUI.mapfixAliasId then
     killAlias(BatUI.mapfixAliasId)
   end
@@ -170,5 +184,40 @@ function BatUI.init()
     end
   end)
 end
+
+  -- 12. Toggleable Overworld Continent Map Viewer & Fog-of-War Controls
+  if BatUI.worldmapAliasId then
+    killAlias(BatUI.worldmapAliasId)
+  end
+  BatUI.worldmapAliasId = tempAlias("^worldmap(.*)$", function()
+    local rest = matches[2] or ""
+    if rest ~= "" and not rest:match("^%s") then
+      send("worldmap" .. rest, false)
+      return
+    end
+    local arg = (rest:match("^%s*(.-)%s*$") or ""):lower()
+    if arg == "" then
+      BatUI.toggleWorldMap()
+    elseif arg == "save" then
+      BatUI.saveWorldMap()
+      cecho("\n<green>[BatUI] Saved explored overworld tiles to BatMUD_UI_data/world_tiles.lua.\n")
+    elseif arg:match("^zoom%s+%d+$") then
+      local z = tonumber(arg:match("^zoom%s+(%d+)$"))
+      local minZ, maxZ = BatUI.worldmapMinZoom or 1, BatUI.worldmapMaxZoom or 8
+      BatUI.WorldMap.zoom = math.max(minZ, math.min(maxZ, z))
+      cecho(string.format("\n<cyan>[BatUI] Overworld map zoom set to %dx (bounds: %dx–%dx).\n", BatUI.WorldMap.zoom, minZ, maxZ))
+      BatUI.refreshWorldMap(true)
+    elseif arg == "mode auto" or arg == "mode fog" or arg == "mode png" then
+      BatUI.WorldMap.mode = arg:match("^mode%s+(%S+)$")
+      cecho(string.format("\n<cyan>[BatUI] Overworld map mode set to: <white>%s\n", BatUI.WorldMap.mode))
+      BatUI.refreshWorldMap(true)
+    elseif arg == "harvest on" or arg == "harvest off" then
+      BatUI.WorldMap.harvest = (arg == "harvest on")
+      cecho(string.format("\n<cyan>[BatUI] Background terrain harvesting: <white>%s\n", BatUI.WorldMap.harvest and "ON" or "OFF"))
+      BatUI.refreshWorldMap(false)
+    else
+      cecho("\n<yellow>[BatUI] Usage: worldmap | worldmap zoom <1-8> | worldmap mode <auto|fog|png> | worldmap harvest <on|off> | worldmap save\n")
+    end
+  end)
 
 BatUI.init()

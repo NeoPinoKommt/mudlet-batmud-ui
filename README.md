@@ -8,6 +8,7 @@ A native Mudlet Geyser UI package for [BatMUD](https://bat.org) powered by BatMU
 - **Live Prot & Buff Timers:** Self-updating `MM:SS` countdown badges for active spells and effects (such as `greater darkness`), plus `[PROT DOWN]` alerts.
 - **Side-by-Side City & Wilderness Map:** Cleanly aligned ASCII map and room description with dynamic font scaling.
 - **Zero-Setup Indoor 2D Auto-Mapper (`Alt+M`):** Automatically maps dungeons, towns, and indoor buildings in Mudlet's built-in 2D Mapper (`Alt+M`) as you walk—no `start mapping`, `find prompt`, or regex triggers required.
+- **Toggleable Overworld Continent Map (`worldmap`):** Floating, low-resource continent map window with pure-Lua fog-of-war exploration PNG generation, ocean/ferry horizon tracking, and optional user-supplied full continent PNG support.
 - **Dedicated Channel & Combat Consoles:** Separates chat channels (`chan_*`) and battle spam (`spec_battle`) from the main window while suppressing prompt spam.
 
 ## Requirements & Test Builds
@@ -50,6 +51,14 @@ Normally, Mudlet's generic 2D mapper requires manual prompt detection (`find pro
 - **Unique Room Identification:** Uses BatMUD's server-side room hashes so maze rooms with identical titles never overwrite or stack on top of each other, and separate buildings inside the same town are spaced apart automatically.
 - **Live Location & Exp Readout:** The sidebar header bar displays your active continent and `(X, Y)` coordinates on the overworld, your current area and room name indoors, and your unspent experience pool.
 
+## Overworld Continent Map Viewer (`worldmap`)
+`BatMUD_UI` includes a toggleable floating overworld continent map window (`worldmap`) designed for both exploration gameplay and low-resource performance:
+- **Draggable & Mouse-Wheel Zoomable Window (`worldmap`):** Hidden by default so city merchants, crafters, and low-end machines spend zero rendering cycles. When open, drag the title bar to position it anywhere on screen, scroll the mouse wheel over the map (or use `worldmap zoom <1-8>`) to zoom in/out, and click **`[X]`** or type `worldmap` again to hide it.
+- **Zero Idle Resource Usage:** Hidden by default (`worldmap` toggles it open or closed). While closed, city merchants, crafters, and low-end machines spend zero rendering or PNG encoding cycles.
+- **Auto-Generated Fog-of-War PNGs:** As you walk, ride, or sail across continents and oceans, `BatMUD_UI` passively records your visible terrain tiles (`#RRGGBB` colors) and generates a crisp `.png` map per continent (`laenor`, `rothikgen`, `ocean`, etc.) in pure Lua—including a cyan crosshair on your live `(X, Y)` position and clamped zoom bounds (`1x`–`8x`, configurable in `config.lua`).
+- **Optional User-Supplied Continent PNGs:** Prefer a pre-rendered full continent map without fog of war? Drop your own PNG files (such as `laenor.png`) into `<Mudlet Profile Folder>/BatMUD_UI_data/maps/` and `BatMUD_UI` will automatically display them in `auto` mode (or force them with `worldmap mode png`). Passive terrain harvesting continues in the background by default so your fog-of-war progress is preserved if you later remove your custom PNGs—or you can disable harvesting completely with `worldmap harvest off` for zero background processing.
+- **Update-Safe Storage:** All explored terrain data (`world_tiles.lua`), generated fog-of-war PNGs, and custom `maps/` images are stored in `<Mudlet Profile Folder>/BatMUD_UI_data/` outside the `BatMUD_UI/` package folder, so updating `BatMUD_UI.mpackage` or upgrading Mudlet builds never erases your map progress.
+
 ## Commands
 
 | Command | Description |
@@ -62,7 +71,11 @@ Normally, Mudlet's generic 2D mapper requires manual prompt detection (`find pro
 | **`mt <name>`** | Manually pre-sets `@target` and `@lasttarget` to `<name>`. |
 | **`mt clear`** | Clears both `@target` and `@lasttarget`. |
 | **`mapfix`** | Optional fallback to redraw special-exit dotted lines in Mudlet's 2D Mapper (`Alt+M`) for rare edge cases (such as after importing a saved map or editing a different area while standing outside it); normally updates automatically when dragging rooms. |
-
+| **`worldmap`** | Toggles the floating Overworld Continent Map window on or off. |
+| **`worldmap zoom <1-8>`** | Sets the overworld map pixel zoom level (clamped between `worldmapMinZoom` and `worldmapMaxZoom` in `config.lua`). |
+| **`worldmap mode <auto\|fog\|png>`** | Switches between `auto` (uses user-supplied `maps/<continent>.png` if present, otherwise fog-of-war PNG), `fog` (generated fog-of-war PNG), and `png` (user-supplied PNG only). |
+| **`worldmap harvest <on\|off>`** | Enables or disables passive background overworld terrain harvesting. |
+| **`worldmap save`** | Immediately saves explored overworld terrain tiles to disk (also saves automatically every 25 new tiles and on disconnect). |
 
 ## License & Disclosure
 - Released under the **MIT License**.

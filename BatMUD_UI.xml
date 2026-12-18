@@ -14,6 +14,12 @@
         <eventHandlerList />
       </Script>
       <Script isActive="yes" isFolder="no">
+        <name>worldmap</name>
+        <packageName></packageName>
+        <script>dofile(getMudletHomeDir() .. "/BatMUD_UI/worldmap.lua")</script>
+        <eventHandlerList />
+      </Script>
+      <Script isActive="yes" isFolder="no">
         <name>parsers</name>
         <packageName></packageName>
         <script>dofile(getMudletHomeDir() .. "/BatMUD_UI/parsers.lua")</script>

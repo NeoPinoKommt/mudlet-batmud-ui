@@ -318,6 +318,12 @@ BatUI.Handlers = {
     if arg == "spec_map" or arg == "map" then
       BatUI.GUI.mapWin:clear()
       BatUI.GUI.mapWin:hecho(body)
+      if BatUI.harvestSpecMap then
+        BatUI.harvestSpecMap(body)
+      end
+      if BatUI.WorldMap and BatUI.WorldMap.visible and BatUI.scheduleWorldMapRefresh then
+        BatUI.scheduleWorldMapRefresh()
+      end
     elseif arg == "spec_prompt" then
       return
     elseif arg == "spec_battle" or arg == "spec_skill" or arg == "spec_spell" then
@@ -328,7 +334,6 @@ BatUI.Handlers = {
       hecho(body)
     end
   end,
-
 
   -- 11: Clear active window
   ["11"] = function(arg)
@@ -427,7 +432,13 @@ BatUI.Handlers = {
       loc.y = tonumber(y)
       loc.z = tonumber(z)
       loc.exits = {}
+      if BatUI.recordTravelCoord then
+        BatUI.recordTravelCoord(continent, loc.x, loc.y)
+      end
       BatUI.refreshLocationBar()
+      if BatUI.WorldMap and BatUI.WorldMap.visible and BatUI.scheduleWorldMapRefresh then
+        BatUI.scheduleWorldMapRefresh()
+      end
     end
   end,
 
