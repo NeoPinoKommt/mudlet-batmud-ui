@@ -128,7 +128,6 @@ function BatUI.init()
       BatUI.setPartyTarget(arg)
     end
   end)
-end
 
   -- 9. Optional command-line enemy target helper: "mt" (show), "mt <name>" (pre-set), or "mt clear"
   if BatUI.mtAliasId then
@@ -159,5 +158,17 @@ end
       cecho(string.format("\n<cyan>[BatUI] Enemy target pre-set to: <white>%s\n", arg))
     end
   end)
+
+  -- 10. Optional indoor 2D mapper helper: "mapfix" redraws special-exit dotted lines after dragging rooms
+  if BatUI.mapfixAliasId then
+    killAlias(BatUI.mapfixAliasId)
+  end
+  BatUI.mapfixAliasId = tempAlias("^mapfix$", function()
+    if BatUI.refreshAreaLines then
+      BatUI.refreshAreaLines()
+      cecho("\n<green>[BatUI] Redrew special-exit lines for the current area.\n")
+    end
+  end)
+end
 
 BatUI.init()

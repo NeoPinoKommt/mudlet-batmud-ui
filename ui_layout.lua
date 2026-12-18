@@ -127,6 +127,14 @@ function BatUI.buildLayout()
   }, BatUI.GUI.sidebar)
   BatUI.GUI.statusBanner:setStyleSheet("background-color: #1e1e1e; color: #88ff88; font-weight: bold; padding-left: 6px;")
   BatUI.GUI.statusBanner:echo("Status: OK")
+  
+  BatUI.GUI.locationBar = Geyser.Label:new({
+    name = "BatUI_LocationBar",
+    height = "24px",
+    v_policy = Geyser.Fixed,
+  }, BatUI.GUI.sidebar)
+  BatUI.GUI.locationBar:setStyleSheet("background-color: #16181d; border-bottom: 1px solid #2e3440; color: #88c0d0; font-size: 9pt; padding-left: 6px;")
+  BatUI.GUI.locationBar:echo("Location: Unknown | Exp: 0")
 
   BatUI.GUI.targetBar = Geyser.Gauge:new({
     name = "BatUI_TargetBar",
