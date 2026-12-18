@@ -7,6 +7,7 @@ A native Mudlet Geyser UI package for [BatMUD](https://bat.org) powered by BatMU
 - **3×3 Party Formation Grid:** Live party positions (`[1,1]`–`[3,3]`), member HP/SP, status badges, and party exp/hour summary.
 - **Live Prot & Buff Timers:** Self-updating `MM:SS` countdown badges for active spells and effects (such as `greater darkness`), plus `[PROT DOWN]` alerts.
 - **Side-by-Side City & Wilderness Map:** Cleanly aligned ASCII map and room description with dynamic font scaling.
+- **Zero-Setup Indoor 2D Auto-Mapper (`Alt+M`):** Automatically maps dungeons, towns, and indoor buildings in Mudlet's built-in 2D Mapper (`Alt+M`) as you walk—no `start mapping`, `find prompt`, or regex triggers required.
 - **Dedicated Channel & Combat Consoles:** Separates chat channels (`chan_*`) and battle spam (`spec_battle`) from the main window while suppressing prompt spam.
 
 ## Requirements & Test Builds
@@ -41,6 +42,14 @@ Click any occupied member card in the **3×3 Party Formation Grid** to select (o
 - **Pre-setting & sharing targets while resting:** If your party retreats to rest, `@lasttarget` remembers your previous enemy so a leader can announce it on party channel (for example, `party say Next target: @lasttarget`). Party members can pre-load `@target` locally with **`mt <name>`** (such as `mt orc chieftain`) and bind a Mudlet hotkey to `target @target` or `cast 'lava blast' at @target` to re-engage the instant they step back into the room.
 - **Client-side pre-loading:** Pre-setting with `mt <name>` stores `@target` locally and will not update the server's Target Health Bar until you re-engage or send `target <name>` to BatMUD.
 
+## Zero-Setup Indoor 2D Auto-Mapper & Live Location Bar
+Normally, Mudlet's generic 2D mapper requires manual prompt detection (`find prompt` / `start mapping`) and text-parsing triggers—which do not work when BatMUD suppresses text prompts in Batclient mode. `BatMUD_UI` solves this by feeding BatMUD's structured room identifiers and exits directly into Mudlet's native 2D Mapper:
+
+- **Instant `Alt+M` Mapping:** Simply press **`Alt+M`** to open Mudlet's 2D Mapper and walk into any dungeon, town, or indoor building (such as Dortlewall or Secladin). Rooms, multi-floor stairs (`up`/`down`), unexplored exit stubs, and special exits (`climb`, `forward`, `backward`, portals) are created and linked automatically as you explore.
+- **Clean Separation From Overworld Travel:** Wilderness and continent travel (`REALM_MAP`) is automatically excluded so your indoor dungeon maps stay clean and uncluttered.
+- **Unique Room Identification:** Uses BatMUD's server-side room hashes so maze rooms with identical titles never overwrite or stack on top of each other, and separate buildings inside the same town are spaced apart automatically.
+- **Live Location & Exp Readout:** The sidebar header bar displays your active continent and `(X, Y)` coordinates on the overworld, your current area and room name indoors, and your unspent experience pool.
+
 ## Commands
 
 | Command | Description |
@@ -52,6 +61,8 @@ Click any occupied member card in the **3×3 Party Formation Grid** to select (o
 | **`mt`** | Displays your active `@target` and remembered `@lasttarget`. |
 | **`mt <name>`** | Manually pre-sets `@target` and `@lasttarget` to `<name>`. |
 | **`mt clear`** | Clears both `@target` and `@lasttarget`. |
+| **`mapfix`** | Optional fallback to redraw special-exit dotted lines in Mudlet's 2D Mapper (`Alt+M`) for rare edge cases (such as after importing a saved map or editing a different area while standing outside it); normally updates automatically when dragging rooms. |
+
 
 ## License & Disclosure
 - Released under the **MIT License**.

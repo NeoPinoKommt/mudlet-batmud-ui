@@ -1,10 +1,54 @@
 BatUI = BatUI or {}
+
 BatUI.State = BatUI.State or {
   vitals = { hp = 0, hpmax = 1, sp = 0, spmax = 1, ep = 0, epmax = 1 },
   party = {},
   partyGrid = { {}, {}, {} },
   prots = {},
+  location = {
+    continent = nil,
+    x = nil,
+    y = nil,
+    z = nil,
+    indoors = false,
+    area = nil,
+    roomTitle = nil,
+    roomKey = nil,
+    roomIds = {},
+    exits = {},
+    lastRoomId = nil,
+  },
+  char = {
+    name = nil,
+    race = nil,
+    level = 0,
+    expPool = 0,
+  },
 }
+
+local function formatNumber(n)
+  local s = tostring(math.floor(tonumber(n) or 0))
+  return s:reverse():gsub("(%d%d%d)", "%1,"):reverse():gsub("^,", "")
+end
+
+function BatUI.refreshLocationBar()
+  if not BatUI.GUI.locationBar then return end
+  local loc = BatUI.State.location
+  local posText
+  if loc.indoors and loc.area then
+    local areaLabel = loc.area:gsub("^%l", string.upper)
+    local titleLabel = (loc.roomTitle and loc.roomTitle ~= "") and (" — " .. loc.roomTitle) or ""
+    posText = string.format("<b>%s</b>%s", areaLabel, titleLabel)
+  elseif loc.continent and loc.x and loc.y then
+    local contLabel = loc.continent:gsub("^%l", string.upper)
+    posText = string.format("<b>%s</b> • %d, %d", contLabel, loc.x, loc.y)
+  else
+    posText = "Location: Unknown"
+  end
+
+  local expText = string.format("<span style='color:#ebcb8b'>Exp: %s</span>", formatNumber(BatUI.State.char.expPool))
+  BatUI.GUI.locationBar:echo(string.format("%s &nbsp;|&nbsp; %s", posText, expText))
+end
 
 -- Helper: Render a single party member card into the 3x3 grid
 local function refreshPartySlot(x, y, member)
@@ -35,6 +79,229 @@ local function refreshPartySlot(x, y, member)
   ))
   if BatUI.refreshPartyHighlights then BatUI.refreshPartyHighlights() end
 end
+
+-- Direction mappings for Mudlet's 2D Mapper (codes 31 & 99 BAT_MAPPER)
+local DIR_INFO = {
+  north     = { num = 1,  dx = 0,  dy = 1,  rev = "south" },
+  n         = { num = 1,  dx = 0,  dy = 1,  rev = "south" },
+  northeast = { num = 2,  dx = 1,  dy = 1,  rev = "southwest" },
+  ne        = { num = 2,  dx = 1,  dy = 1,  rev = "southwest" },
+  northwest = { num = 3,  dx = -1, dy = 1,  rev = "southeast" },
+  nw        = { num = 3,  dx = -1, dy = 1,  rev = "southeast" },
+  east      = { num = 4,  dx = 1,  dy = 0,  rev = "west" },
+  e         = { num = 4,  dx = 1,  dy = 0,  rev = "west" },
+  west      = { num = 5,  dx = -1, dy = 0,  rev = "east" },
+  w         = { num = 5,  dx = -1, dy = 0,  rev = "east" },
+  southeast = { num = 6,  dx = 1,  dy = -1, rev = "northwest" },
+  se        = { num = 6,  dx = 1,  dy = -1, rev = "northwest" },
+  southwest = { num = 7,  dx = -1, dy = -1, rev = "northeast" },
+  sw        = { num = 7,  dx = -1, dy = -1, rev = "northeast" },
+  south     = { num = 8,  dx = 0,  dy = -1, rev = "north" },
+  s         = { num = 8,  dx = 0,  dy = -1, rev = "north" },
+  up        = { num = 9,  dx = 0,  dy = 0,  dz = 1,  rev = "down" },
+  u         = { num = 9,  dx = 0,  dy = 0,  dz = 1,  rev = "down" },
+  down      = { num = 10, dx = 0,  dy = 0,  dz = -1, rev = "up" },
+  d         = { num = 10, dx = 0,  dy = 0,  dz = -1, rev = "up" },
+  ["in"]    = { num = 11, dx = 0,  dy = 0,  rev = "out" },
+  enter     = { num = 11, dx = 0,  dy = 0,  rev = "out" },
+  out       = { num = 12, dx = 0,  dy = 0,  rev = "enter" },
+}
+
+local function getOrCreateAreaId(areaName)
+  local areas = getAreaTable()
+  if areas[areaName] then
+    return areas[areaName]
+  end
+  return addAreaName(areaName)
+end
+
+local function getNextEntranceOrigin(areaId)
+  local rooms = getAreaRooms(areaId) or {}
+  if #rooms == 0 then
+    return 0, 0, 0
+  end
+  local maxY = nil
+  for _, id in ipairs(rooms) do
+    local _, ry, rz = getRoomCoordinates(id)
+    if (rz or 0) == 0 then
+      if maxY == nil or (ry or 0) > maxY then
+        maxY = ry or 0
+      end
+    end
+  end
+  return 0, (maxY and (maxY + 18) or 0), 0
+end
+
+local function updateIndoorMapper(areaName, roomHash, moveDir, roomTitle, exitsCsv)
+  if not createRoomID or not addRoom then return end
+
+  local loc = BatUI.State.location
+  local uniqueKey = areaName .. ":" .. roomHash
+  local prevRoomId = loc.lastRoomId
+  local roomId = loc.roomIds[uniqueKey]
+
+  -- Check if a previous Mudlet map session already saved this hash in userData
+  if not roomId and searchRoomUserData then
+    local matches = searchRoomUserData("bat_hash", uniqueKey)
+    if matches and matches[1] then
+      roomId = matches[1]
+      loc.roomIds[uniqueKey] = roomId
+    end
+  end
+
+  if roomId and not roomExists(roomId) then
+    roomId = nil
+    loc.roomIds[uniqueKey] = nil
+  end
+
+  local areaId = getOrCreateAreaId(areaName)
+  local isNew = false
+  if not roomId then
+    roomId = createRoomID()
+    addRoom(roomId)
+    loc.roomIds[uniqueKey] = roomId
+    isNew = true
+  end
+
+  setRoomArea(roomId, areaId)
+  if roomTitle and roomTitle ~= "" then
+    setRoomName(roomId, roomTitle)
+  end
+  if setRoomUserData then
+    setRoomUserData(roomId, "bat_hash", uniqueKey)
+  end
+
+  -- Position newly discovered rooms relative to previous room, or offset new disconnected entrances
+  local cleanMove = moveDir and moveDir:match("^%s*(.-)%s*$")
+  if cleanMove == "" then cleanMove = nil end
+  local dirSpec = cleanMove and DIR_INFO[cleanMove:lower()]
+
+  if isNew then
+    if prevRoomId and roomExists(prevRoomId) and dirSpec then
+      local px, py, pz = getRoomCoordinates(prevRoomId)
+      setRoomCoordinates(roomId, (px or 0) + dirSpec.dx, (py or 0) + dirSpec.dy, (pz or 0) + (dirSpec.dz or 0))
+    elseif prevRoomId and roomExists(prevRoomId) and cleanMove then
+      local px, py, pz = getRoomCoordinates(prevRoomId)
+      local step = (cleanMove:lower() == "backward") and -4 or 4
+      setRoomCoordinates(roomId, (px or 0) + step, (py or 0) + step, (pz or 0))
+    else
+      local ox, oy, oz = getNextEntranceOrigin(areaId)
+      setRoomCoordinates(roomId, ox, oy, oz)
+    end
+  end
+
+  -- Link exit from previous room -> current room (standard compass/vertical OR native special exit)
+  if prevRoomId and prevRoomId ~= roomId and roomExists(prevRoomId) and cleanMove then
+    if dirSpec then
+      setExit(prevRoomId, roomId, dirSpec.num)
+      local revSpec = dirSpec.rev and DIR_INFO[dirSpec.rev]
+      if revSpec then
+        local existingExits = getRoomExits(roomId) or {}
+        if not existingExits[dirSpec.rev] then
+          setExit(roomId, prevRoomId, revSpec.num)
+        end
+      end
+    elseif addSpecialExit then
+      addSpecialExit(prevRoomId, roomId, cleanMove)
+      if addCustomLine then
+        local tx, ty, tz = getRoomCoordinates(roomId)
+        if tx and ty and tz then
+          addCustomLine(prevRoomId, { { tx, ty, tz } }, cleanMove, "dot line", { 136, 192, 208 }, false)
+        end
+      end
+    end
+  end
+
+  -- Merge exits from BAT_MAPPER parts[8] (e.g. "east,south,out") with any Code 31 exits to draw stubs
+  if exitsCsv and exitsCsv ~= "" then
+    for ex in exitsCsv:gmatch("[^,]+") do
+      local trimmed = ex:match("^%s*(.-)%s*$"):lower()
+      if trimmed ~= "" then
+        loc.exits[trimmed] = true
+      end
+    end
+  end
+
+  if setExitStub then
+    local linkedExits = getRoomExits(roomId) or {}
+    for exitCmd, _ in pairs(loc.exits) do
+      local eSpec = DIR_INFO[exitCmd]
+      if eSpec and not linkedExits[exitCmd] then
+        setExitStub(roomId, eSpec.num, true)
+      end
+    end
+  end
+
+  loc.lastRoomId = roomId
+  centerview(roomId)
+end
+
+function BatUI.refreshAreaLines(areaId)
+  if not areaId then
+    if BatUI.State.location.area and getAreaTable()[BatUI.State.location.area] then
+      areaId = getAreaTable()[BatUI.State.location.area]
+    elseif getPlayerRoom and getRoomArea then
+      local curRoom = getPlayerRoom()
+      if curRoom and curRoom > 0 then
+        areaId = getRoomArea(curRoom)
+      end
+    end
+  end
+  if not areaId or not getAreaRooms1 or not getSpecialExitsSwap or not addCustomLine then return end
+
+  for _, fromId in ipairs(getAreaRooms1(areaId) or {}) do
+    local specials = getSpecialExitsSwap(fromId) or {}
+    for cmd, toId in pairs(specials) do
+      if type(toId) == "number" and roomExists(toId) then
+        local tx, ty, tz = getRoomCoordinates(toId)
+        if tx and ty and tz then
+          if removeCustomLine then
+            removeCustomLine(fromId, cmd)
+          end
+          addCustomLine(fromId, { { tx, ty, tz } }, cmd, "dot line", { 136, 192, 208 }, false)
+        end
+      end
+    end
+  end
+  updateMap()
+end
+
+if BatUI.mapLineWatcherId then
+  killTimer(BatUI.mapLineWatcherId)
+end
+
+BatUI.lastCoordSnapshot = BatUI.lastCoordSnapshot or {}
+
+BatUI.mapLineWatcherId = tempTimer(0.1, function()
+  local curRoom = getPlayerRoom and getPlayerRoom()
+  if not curRoom or curRoom <= 0 then return end
+  local areaId = getRoomArea(curRoom)
+  if not areaId or areaId <= 0 then return end
+
+  local changed = false
+  for _, rid in ipairs(getAreaRooms1(areaId) or {}) do
+    local specials = getSpecialExitsSwap(rid)
+    if specials and next(specials) then
+      -- Track both source and destination room coordinates
+      local roomsToCheck = { rid }
+      for _, toId in pairs(specials) do
+        if type(toId) == "number" then table.insert(roomsToCheck, toId) end
+      end
+      for _, checkId in ipairs(roomsToCheck) do
+        local x, y, z = getRoomCoordinates(checkId)
+        local key = string.format("%s,%s,%s", tostring(x), tostring(y), tostring(z))
+        if BatUI.lastCoordSnapshot[checkId] ~= key then
+          BatUI.lastCoordSnapshot[checkId] = key
+          changed = true
+        end
+      end
+    end
+  end
+
+  if changed then
+    BatUI.refreshAreaLines(areaId)
+  end
+end, true)
 
 -- Dispatch table indexed by 2-digit BatMUD control code
 BatUI.Handlers = {
@@ -67,6 +334,14 @@ BatUI.Handlers = {
   ["11"] = function(arg)
     if arg == "map" or arg == "spec_map" then
       BatUI.GUI.mapWin:clear()
+    end
+  end,
+
+  -- 31: Obvious room exits (accumulates exits for the current room)
+  ["31"] = function(arg, body)
+    local cmd = (arg and arg ~= "") and arg or body
+    if cmd and cmd ~= "" then
+      BatUI.State.location.exits[cmd:lower()] = true
     end
   end,
 
@@ -111,6 +386,18 @@ BatUI.Handlers = {
     BatUI.GUI.epBar:setValue(math.max(0, v.ep), math.max(1, v.epmax), string.format("EP: %d/%d", v.ep, v.epmax))
   end,
 
+  -- 52: Character summary & unspent exp pool (<name> <dead> <race> <level> <gender> <exp>)
+  ["52"] = function(_, body)
+    local name, _, race, level, _, expPool = body:match("^(%S+)%s+(%d+)%s+(%S+)%s+(%d+)%s+(%d+)%s+(%d+)")
+    if name then
+      BatUI.State.char.name = name
+      BatUI.State.char.race = race
+      BatUI.State.char.level = tonumber(level) or 0
+      BatUI.State.char.expPool = tonumber(expPool) or 0
+      BatUI.refreshLocationBar()
+    end
+  end,
+
   -- 54: Player status flags (unconscious stunned dead)
   ["54"] = function(_, body)
     local uncon, stun, dead = body:match("^(%d+)%s+(%d+)%s+(%d+)$")
@@ -126,6 +413,21 @@ BatUI.Handlers = {
     else
       BatUI.GUI.statusBanner:setStyleSheet("background-color: #1e1e1e; color: #88ff88; font-weight: bold; padding-left: 6px;")
       BatUI.GUI.statusBanner:echo("Status: OK")
+    end
+  end,
+
+  -- 60: Overworld position & coordinates (<name> <race> <active> <continent> <X> <Y> <Z>)
+  ["60"] = function(_, body)
+    local _, _, _, continent, x, y, z = body:match("^(%S+)%s+(%S+)%s+(%d+)%s+(%S+)%s+(-?%d+)%s+(-?%d+)%s+(-?%d+)")
+    if continent then
+      local loc = BatUI.State.location
+      loc.indoors = false
+      loc.continent = continent
+      loc.x = tonumber(x)
+      loc.y = tonumber(y)
+      loc.z = tonumber(z)
+      loc.exits = {}
+      BatUI.refreshLocationBar()
     end
   end,
 
@@ -237,6 +539,49 @@ BatUI.Handlers = {
     end
   end,
 
+  -- 99: Custom relays including BAT_MAPPER indoor room updates
+  ["99"] = function(_, body)
+    if not body:match("^BAT_MAPPER;;") then return end
+    local parts = {}
+    local start = 1
+    while true do
+      local sep = body:find(";;", start, true)
+      if not sep then
+        table.insert(parts, body:sub(start))
+        break
+      end
+      table.insert(parts, body:sub(start, sep - 1))
+      start = sep + 2
+    end
+
+    local areaName = parts[2]
+    local loc = BatUI.State.location
+    if not areaName or areaName == "REALM_MAP" then
+      -- Returned to overworld continent map; keep indoor mapper clean
+      loc.indoors = false
+      loc.area = nil
+      loc.roomTitle = nil
+      loc.lastRoomId = nil
+      loc.exits = {}
+      BatUI.refreshLocationBar()
+      return
+    end
+
+    local roomHash = parts[3]
+    local moveDir = parts[4]
+    local roomTitle = parts[6] or ""
+    local exitsCsv = parts[8] or ""
+
+    loc.indoors = true
+    loc.area = areaName
+    loc.roomTitle = roomTitle
+    BatUI.refreshLocationBar()
+
+    if roomHash and roomHash ~= "" then
+      updateIndoorMapper(areaName, roomHash, moveDir, roomTitle, exitsCsv)
+    end
+    loc.exits = {}
+  end,
 }
 
 -- Helper: Redraws all active effects from code 64 with live MM:SS countdowns
