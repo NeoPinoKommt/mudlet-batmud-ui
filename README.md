@@ -15,9 +15,9 @@ A native Mudlet Geyser UI package for [BatMUD](https://bat.org) powered by BatMU
 Requires a build of Mudlet with `setCustomEscapeDelimiters()` support from [Mudlet PR #13345](https://github.com) until merged into an official Mudlet release.
 
 You can download and run the pre-built PR test snapshots directly (no installation required—just unzip/extract and run):
-- **Windows (64-bit):** [Mudlet-5.1.0-testing-pr13345-62e3f43-windows-64.zip](https://make.mudlet.org/snapshots/e98be3/Mudlet-5.1.0-testing-pr13345-26323d7-windows-64.zip)
-- **macOS (Apple Silicon / ARM64):** [Mudlet-5.1.0-testing-pr13345-62e3f43-arm64.dmg](https://make.mudlet.org/snapshots/baa976/Mudlet-5.1.0-testing-pr13345-26323d7-arm64.dmg)
-- **Linux (x64 AppImage):** [Mudlet-5.1.0-testing-pr13345-62e3f43-linux-x64.AppImage.tar](https://make.mudlet.org/snapshots/25d1dd/Mudlet-5.1.0-testing-pr13345-26323d7-linux-x64.AppImage.tar)
+- **Windows (64-bit):** [Mudlet-5.1.0-testing-pr13345-62e3f43-windows-64.zip](https://make.mudlet.org/snapshots/248d5a/Mudlet-5.1.0-testing-pr13345-815c954-windows-64.zip)
+- **macOS (Apple Silicon / ARM64):** [Mudlet-5.1.0-testing-pr13345-62e3f43-arm64.dmg](https://make.mudlet.org/snapshots/313e1a/Mudlet-5.1.0-testing-pr13345-815c954-arm64.dmg)
+- **Linux (x64 AppImage):** [Mudlet-5.1.0-testing-pr13345-62e3f43-linux-x64.AppImage.tar](https://make.mudlet.org/snapshots/355e7f/Mudlet-5.1.0-testing-pr13345-815c954-linux-x64.AppImage.tar)
 
 ## Installation
 1. Download and launch one of the Mudlet test builds above.
