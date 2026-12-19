@@ -185,7 +185,7 @@ function BatUI.init()
   end)
 end
 
-  -- 12. Toggleable Overworld Continent Map Viewer & Fog-of-War Controls
+  -- 12. Toggleable Overworld Continent Map Viewer, POI Pins & Fog-of-War Controls
   if BatUI.worldmapAliasId then
     killAlias(BatUI.worldmapAliasId)
   end
@@ -195,29 +195,103 @@ end
       send("worldmap" .. rest, false)
       return
     end
-    local arg = (rest:match("^%s*(.-)%s*$") or ""):lower()
+    local rawArg = rest:match("^%s*(.-)%s*$") or ""
+    local arg = rawArg:lower()
+
     if arg == "" then
       BatUI.toggleWorldMap()
     elseif arg == "save" then
       BatUI.saveWorldMap()
-      cecho("\n<green>[BatUI] Saved explored overworld tiles to BatMUD_UI_data/world_tiles.lua.\n")
+      cecho("\n<green>[BatUI] Saved overworld tiles and POIs to BatMUD_UI_data/.\n")
     elseif arg:match("^zoom%s+%d+$") then
       local z = tonumber(arg:match("^zoom%s+(%d+)$"))
-      local minZ, maxZ = BatUI.worldmapMinZoom or 1, BatUI.worldmapMaxZoom or 8
+      local minZ, maxZ = BatUI.worldmapMinZoom or 1, BatUI.worldmapMaxZoom or 10
       BatUI.WorldMap.zoom = math.max(minZ, math.min(maxZ, z))
+      local loc = BatUI.State and BatUI.State.location
+      if loc and loc.continent then
+        BatUI.WorldMap.dirty[loc.continent:lower()] = true
+      end
       cecho(string.format("\n<cyan>[BatUI] Overworld map zoom set to %dx (bounds: %dx–%dx).\n", BatUI.WorldMap.zoom, minZ, maxZ))
       BatUI.refreshWorldMap(true)
     elseif arg == "mode auto" or arg == "mode fog" or arg == "mode png" then
       BatUI.WorldMap.mode = arg:match("^mode%s+(%S+)$")
       cecho(string.format("\n<cyan>[BatUI] Overworld map mode set to: <white>%s\n", BatUI.WorldMap.mode))
       BatUI.refreshWorldMap(true)
+    elseif arg == "labels auto" or arg == "labels on" or arg == "labels off" then
+      BatUI.WorldMap.labels = arg:match("^labels%s+(%S+)$")
+      local loc = BatUI.State and BatUI.State.location
+      if loc and loc.continent then
+        BatUI.WorldMap.dirty[loc.continent:lower()] = true
+      end
+      cecho(string.format("\n<cyan>[BatUI] Overworld map POI labels set to: <white>%s\n", BatUI.WorldMap.labels))
+      BatUI.refreshWorldMap(true)
     elseif arg == "harvest on" or arg == "harvest off" then
       BatUI.WorldMap.harvest = (arg == "harvest on")
       cecho(string.format("\n<cyan>[BatUI] Background terrain harvesting: <white>%s\n", BatUI.WorldMap.harvest and "ON" or "OFF"))
       BatUI.refreshWorldMap(false)
+    elseif rawArg:match("^[Pp][Ii][Nn]%s+.+$") then
+      local pinName = rawArg:match("^[Pp][Ii][Nn]%s+(.+)$")
+      local loc = BatUI.State and BatUI.State.location
+      if loc and not loc.indoors and loc.continent and loc.x and loc.y then
+        BatUI.addWorldPoi(loc.continent, loc.x, loc.y, pinName, true)
+        cecho(string.format("\n<green>[BatUI] Pinned '<white>%s<green>' at %s (%d, %d).\n", pinName, loc.continent, loc.x, loc.y))
+        BatUI.refreshWorldMap(true)
+      else
+        cecho("\n<yellow>[BatUI] You must be standing on the overworld to drop a map pin.\n")
+      end
+    elseif arg == "unpin" then
+      local loc = BatUI.State and BatUI.State.location
+      if loc and not loc.indoors and loc.continent and loc.x and loc.y then
+        if BatUI.removeWorldPoi(loc.continent, loc.x, loc.y) then
+          cecho(string.format("\n<yellow>[BatUI] Removed map pin at %s (%d, %d).\n", loc.continent, loc.x, loc.y))
+          BatUI.refreshWorldMap(true)
+        else
+          cecho("\n<yellow>[BatUI] No map pin found at your current coordinates.\n")
+        end
+      else
+        cecho("\n<yellow>[BatUI] You must be standing on the overworld to remove a map pin.\n")
+      end
     else
-      cecho("\n<yellow>[BatUI] Usage: worldmap | worldmap zoom <1-8> | worldmap mode <auto|fog|png> | worldmap harvest <on|off> | worldmap save\n")
+      cecho("\n<yellow>[BatUI] Usage: worldmap | zoom <1-10> | mode <auto|fog|png> | labels <auto|on|off> | pin <name> | unpin | harvest <on|off> | save\n")
     end
   end)
+  
+  -- 13. Capture BatMUD's 21x13 overworld 'map' command output ("You glance around.") for mob-free terrain harvesting
+  if BatUI.bigMapTriggerId then
+    killTrigger(BatUI.bigMapTriggerId)
+  end
+  BatUI.bigMapTriggerId = tempExactMatchTrigger("You glance around.", function()
+    local loc = BatUI.State and BatUI.State.location
+    if not loc or loc.indoors or not BatUI.WorldMap or not BatUI.WorldMap.harvest then return end
 
+    local capturedRows = {}
+    local lineCount = 0
+    if BatUI.bigMapLineTrigId then
+      killTrigger(BatUI.bigMapLineTrigId)
+    end
+    BatUI.bigMapLineTrigId = tempRegexTrigger("^.{21}$", function()
+      lineCount = lineCount + 1
+      local rawLine = getCurrentLine()
+      local rowCells = {}
+      for col = 1, 21 do
+        selectString(rawLine:sub(col, col), 1)
+        moveCursor(0, getLineNumber())
+        selectSection(col - 1, 1)
+        local r, g, b = getFgColor()
+        local hex = string.format("%02X%02X%02X", r or 128, g or 128, b or 128)
+        table.insert(rowCells, { ch = rawLine:sub(col, col), color = hex })
+      end
+      deselect()
+      table.insert(capturedRows, rowCells)
+
+      if lineCount >= 13 then
+        killTrigger(BatUI.bigMapLineTrigId)
+        BatUI.bigMapLineTrigId = nil
+        if BatUI.harvestBigMap then
+          BatUI.harvestBigMap(capturedRows)
+        end
+      end
+    end, 13)
+  end)
+  
 BatUI.init()
