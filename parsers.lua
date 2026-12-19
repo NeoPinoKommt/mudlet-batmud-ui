@@ -199,7 +199,71 @@ local function updateIndoorMapper(areaName, roomHash, moveDir, roomTitle, exitsC
     end
   end
 
-  -- Link exit from previous room -> current room (standard compass/vertical OR native special exit)
+  local function parseCsvSet(csv)
+  local set = {}
+  if not csv or csv == "" then return set end
+  for item in csv:gmatch("[^,]+") do
+    local k = item:match("^%s*(.-)%s*$"):lower()
+    if k ~= "" then set[k] = true end
+  end
+  return set
+end
+
+local function updateRoomSpecialExitLabel(fromId)
+  if not fromId or not roomExists or not roomExists(fromId) or not getSpecialExitsSwap then return end
+  local areaId = getRoomArea and getRoomArea(fromId)
+  if not areaId or areaId <= 0 then return end
+
+  local listed = getRoomUserData and parseCsvSet(getRoomUserData(fromId, "listed_exits")) or {}
+  local specials = getSpecialExitsSwap(fromId) or {}
+  local hiddenCmds = {}
+  for cmd, toId in pairs(specials) do
+    if type(cmd) == "string" and cmd ~= "" and type(toId) == "number" and roomExists(toId) then
+      if not listed[cmd:lower()] then
+        table.insert(hiddenCmds, cmd)
+      end
+    end
+  end
+  table.sort(hiddenCmds)
+
+  if getRoomUserData and deleteMapLabel then
+    local oldId = tonumber(getRoomUserData(fromId, "special_label_id"))
+    if oldId and oldId > 0 then
+      pcall(deleteMapLabel, areaId, oldId)
+    end
+  end
+
+  if #hiddenCmds == 0 then
+    if setRoomUserData then
+      setRoomUserData(fromId, "hidden_special_exits", "")
+      setRoomUserData(fromId, "special_label_id", "")
+    end
+    return
+  end
+
+  local labelText = table.concat(hiddenCmds, " / ")
+  if setRoomUserData then
+    setRoomUserData(fromId, "hidden_special_exits", labelText)
+  end
+
+  local rx, ry, rz = getRoomCoordinates(fromId)
+  if not rx or not ry or not rz then return end
+
+  local labelId = nil
+  if createMapLabel then
+    local ok, res = pcall(createMapLabel, areaId, labelText, rx, ry, rz, 136, 192, 208, 0, 0, 0, 0, 8, true, true)
+    if ok then labelId = res end
+  elseif addMapLabel then
+    local ok, res = pcall(addMapLabel, areaId, labelText, rx, ry, rz, 136, 192, 208, 0, 0, 0, 0, 8, true, true)
+    if ok then labelId = res end
+  end
+
+  if labelId and setRoomUserData then
+    setRoomUserData(fromId, "special_label_id", tostring(labelId))
+  end
+end
+
+-- Link exit from previous room -> current room (standard compass/vertical OR native special exit)
   if prevRoomId and prevRoomId ~= roomId and roomExists(prevRoomId) and cleanMove then
     if dirSpec then
       setExit(prevRoomId, roomId, dirSpec.num)
@@ -218,6 +282,7 @@ local function updateIndoorMapper(areaName, roomHash, moveDir, roomTitle, exitsC
           addCustomLine(prevRoomId, { { tx, ty, tz } }, cleanMove, "dot line", { 136, 192, 208 }, false)
         end
       end
+      updateRoomSpecialExitLabel(prevRoomId)
     end
   end
 
@@ -229,6 +294,17 @@ local function updateIndoorMapper(areaName, roomHash, moveDir, roomTitle, exitsC
         loc.exits[trimmed] = true
       end
     end
+  end
+
+  if setRoomUserData then
+    local listed = parseCsvSet(getRoomUserData(roomId, "listed_exits"))
+    for exitCmd, _ in pairs(loc.exits) do
+      listed[exitCmd:lower()] = true
+    end
+    local keys = {}
+    for k, _ in pairs(listed) do table.insert(keys, k) end
+    table.sort(keys)
+    setRoomUserData(roomId, "listed_exits", table.concat(keys, ","))
   end
 
   if setExitStub then
@@ -271,6 +347,7 @@ function BatUI.refreshAreaLines(areaId)
         end
       end
     end
+    updateRoomSpecialExitLabel(fromId)
   end
   updateMap()
 end
