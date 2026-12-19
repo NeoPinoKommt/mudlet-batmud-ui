@@ -313,34 +313,73 @@ BatUI.mapLineWatcherId = tempTimer(0.1, function()
 end, true)
 
 -- Dispatch table indexed by 2-digit BatMUD control code
-local function applyLinkOnRecentLines(winName, targetText, url)
-  if not winName or not targetText or targetText == "" or not url or url == "" then return end
-  local lastLine = getLastLineNumber(winName)
-  local firstLine = math.max(0, lastLine - 6)
-  for lineNum = lastLine, firstLine, -1 do
-    if moveCursor(winName, 0, lineNum) and selectString(winName, targetText, 1) >= 0 then
-      setLink(winName, string.format("openUrl(%q)", url), url)
-      deselect(winName)
-      moveCursorEnd(winName)
-      return true
-    end
-  end
-  moveCursorEnd(winName)
-  return false
-end
-
-local function linkifyMessageWindow(winName, body)
-  if not winName or not body or body == "" then return end
+local function emitHechoWithLinks(consoleObj, body)
+  if not body or body == "" then return end
   local pending = BatUI.State.pendingWebLinks or {}
-  if #pending > 0 then
-    for _, item in ipairs(pending) do
-      applyLinkOnRecentLines(winName, item.label, item.url)
+  BatUI.State.pendingWebLinks = {}
+
+  local targets = {}
+  for _, item in ipairs(pending) do
+    if item.label and item.label ~= "" and item.url and item.url ~= "" then
+      table.insert(targets, { label = item.label, url = item.url })
     end
-    BatUI.State.pendingWebLinks = {}
   end
   local clean = body:gsub("#%x%x%x%x%x%x", ""):gsub("#[rRbBiIuUsS]", "")
-  for url in clean:gmatch("https?://[^%s<>\"%)']+") do
-    applyLinkOnRecentLines(winName, url, url)
+  for url in clean:gmatch("https?://[^%s<>\"%)\039]+") do
+    local exists = false
+    for _, t in ipairs(targets) do
+      if t.label == url then exists = true break end
+    end
+    if not exists then
+      table.insert(targets, { label = url, url = url })
+    end
+  end
+
+  local function writePlain(chunk)
+    if chunk == "" then return end
+    if consoleObj then
+      consoleObj:hecho(chunk)
+    else
+      hecho(chunk)
+    end
+  end
+
+  local function writeLink(label, url)
+    local styled = "#88c0d0#u" .. label .. "#r"
+    local cmd = string.format("openUrl(%q)", url)
+    if consoleObj and consoleObj.hechoLink then
+      consoleObj:hechoLink(styled, cmd, url, true)
+    elseif hechoLink then
+      hechoLink(styled, cmd, url, true)
+    else
+      writePlain(styled)
+    end
+  end
+
+  if #targets == 0 then
+    writePlain(body)
+    return
+  end
+
+  local pos = 1
+  local len = #body
+  while pos <= len do
+    local bestStart, bestEnd, bestTarget = nil, nil, nil
+    for _, t in ipairs(targets) do
+      local s, e = body:find(t.label, pos, true)
+      if s and (not bestStart or s < bestStart) then
+        bestStart, bestEnd, bestTarget = s, e, t
+      end
+    end
+    if not bestStart then
+      writePlain(body:sub(pos))
+      break
+    end
+    if bestStart > pos then
+      writePlain(body:sub(pos, bestStart - 1))
+    end
+    writeLink(bestTarget.label, bestTarget.url)
+    pos = bestEnd + 1
   end
 end
 
@@ -380,11 +419,9 @@ BatUI.Handlers = {
     elseif arg == "spec_battle" or arg == "spec_skill" or arg == "spec_spell" then
       BatUI.GUI.battleWin:hecho(body)
     elseif arg:match("^chan_") then
-      BatUI.GUI.chatWin:hecho(body)
-      linkifyMessageWindow(BatUI.GUI.chatWin.name, body)
+      emitHechoWithLinks(BatUI.GUI.chatWin, body)
     else
-      hecho(body)
-      linkifyMessageWindow("main", body)
+      emitHechoWithLinks(nil, body)
     end
   end,
 
@@ -402,7 +439,6 @@ BatUI.Handlers = {
     if url and url:match("^https?://") and label and label ~= "" then
       BatUI.State.pendingWebLinks = BatUI.State.pendingWebLinks or {}
       table.insert(BatUI.State.pendingWebLinks, { url = url, label = label })
-      applyLinkOnRecentLines("main", label, url)
     end
   end,
 

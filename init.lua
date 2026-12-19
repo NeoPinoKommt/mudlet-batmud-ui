@@ -26,12 +26,12 @@ function BatUI.init()
     BatUI.loadWorldMap()
   end
 
-  -- 3. Register single fast event handler for sysCustomEscapeEvent
+  -- 3. Register single fast event handler for sysCustomEscapeReceived
   if BatUI.eventHandlerId then
     killAnonymousEventHandler(BatUI.eventHandlerId)
   end
 
-  BatUI.eventHandlerId = registerAnonymousEventHandler("sysCustomEscapeEvent", function(_, code, arg, body)
+  BatUI.eventHandlerId = registerAnonymousEventHandler("sysCustomEscapeReceived", function(_, code, arg, body)
     local handler = BatUI.Handlers[code]
     if handler then
       handler(arg, body)
