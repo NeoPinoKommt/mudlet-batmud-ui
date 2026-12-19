@@ -3,16 +3,17 @@ BatUI = BatUI or {}
 function BatUI.init()
   -- 1. Enable C++ in-band delimiter interception in Mudlet's TBuffer
   if setCustomEscapeDelimiters then
-    setCustomEscapeDelimiters("\27<", "\27>", "\27|", {
-      reset = "00",
-      fg = "20",
-      bg = "21",
-      bold = "22",
-      italic = "23",
-      underline = "24",
-      blink = "25",
-      reset2 = "29"
-    })
+	setCustomEscapeDelimiters("\27<", "\27>", "\27|", {
+	  reset = "00",
+	  fg = "20",
+	  bg = "21",
+	  bold = "22",
+	  italic = "23",
+	  underline = "24",
+	  blink = "25",
+	  reset2 = "29",
+	  inlineCodes = { "30", "31" },
+	})
   else
     cecho("\n<red>[BatUI Error] This build of Mudlet lacks setCustomEscapeDelimiters().\n")
     return
