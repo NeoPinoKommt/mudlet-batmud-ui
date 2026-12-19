@@ -318,11 +318,22 @@ BatUI.Handlers = {
     if arg == "spec_map" or arg == "map" then
       BatUI.GUI.mapWin:clear()
       BatUI.GUI.mapWin:hecho(body)
-      if BatUI.harvestSpecMap then
-        BatUI.harvestSpecMap(body)
-      end
-      if BatUI.WorldMap and BatUI.WorldMap.visible and BatUI.scheduleWorldMapRefresh then
-        BatUI.scheduleWorldMapRefresh()
+      if BatUI.WorldMap then
+        BatUI.WorldMap.pendingSpecMap = body
+        if BatUI.specMapHarvestTimerId then
+          killTimer(BatUI.specMapHarvestTimerId)
+        end
+        BatUI.specMapHarvestTimerId = tempTimer(0.02, function()
+          BatUI.specMapHarvestTimerId = nil
+          if BatUI.WorldMap.pendingSpecMap and BatUI.harvestSpecMap then
+            local pending = BatUI.WorldMap.pendingSpecMap
+            BatUI.WorldMap.pendingSpecMap = nil
+            BatUI.harvestSpecMap(pending)
+            if BatUI.WorldMap.visible and BatUI.scheduleWorldMapRefresh then
+              BatUI.scheduleWorldMapRefresh()
+            end
+          end
+        end)
       end
     elseif arg == "spec_prompt" then
       return
@@ -434,6 +445,14 @@ BatUI.Handlers = {
       loc.exits = {}
       if BatUI.recordTravelCoord then
         BatUI.recordTravelCoord(continent, loc.x, loc.y)
+      end
+      if BatUI.WorldMap then
+        BatUI.WorldMap.dirty[continent:lower()] = true
+      end
+      if BatUI.WorldMap and BatUI.WorldMap.pendingSpecMap and BatUI.harvestSpecMap then
+        local pending = BatUI.WorldMap.pendingSpecMap
+        BatUI.WorldMap.pendingSpecMap = nil
+        BatUI.harvestSpecMap(pending)
       end
       BatUI.refreshLocationBar()
       if BatUI.WorldMap and BatUI.WorldMap.visible and BatUI.scheduleWorldMapRefresh then
@@ -550,7 +569,7 @@ BatUI.Handlers = {
     end
   end,
 
-  -- 99: Custom relays including BAT_MAPPER indoor room updates
+  -- 99: Custom relays including BAT_MAPPER indoor room updates & overworld POI auto-discovery
   ["99"] = function(_, body)
     if not body:match("^BAT_MAPPER;;") then return end
     local parts = {}
@@ -568,7 +587,6 @@ BatUI.Handlers = {
     local areaName = parts[2]
     local loc = BatUI.State.location
     if not areaName or areaName == "REALM_MAP" then
-      -- Returned to overworld continent map; keep indoor mapper clean
       loc.indoors = false
       loc.area = nil
       loc.roomTitle = nil
@@ -576,6 +594,15 @@ BatUI.Handlers = {
       loc.exits = {}
       BatUI.refreshLocationBar()
       return
+    end
+
+    -- Auto-record entrance POI at our exact last overworld (X, Y) tile when stepping inside
+    local poiX = loc.lastOverworldX or loc.x
+    local poiY = loc.lastOverworldY or loc.y
+    if not loc.indoors and loc.continent and poiX and poiY and areaName ~= "ROOM_UNKNOWN" then
+      if BatUI.addWorldPoi then
+        BatUI.addWorldPoi(loc.continent, poiX, poiY, areaName, false)
+      end
     end
 
     local roomHash = parts[3]

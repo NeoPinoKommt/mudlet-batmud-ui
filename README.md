@@ -53,11 +53,14 @@ Normally, Mudlet's generic 2D mapper requires manual prompt detection (`find pro
 
 ## Overworld Continent Map Viewer (`worldmap`)
 `BatMUD_UI` includes a toggleable floating overworld continent map window (`worldmap`) designed for both exploration gameplay and low-resource performance:
-- **Draggable & Mouse-Wheel Zoomable Window (`worldmap`):** Hidden by default so city merchants, crafters, and low-end machines spend zero rendering cycles. When open, drag the title bar to position it anywhere on screen, scroll the mouse wheel over the map (or use `worldmap zoom <1-8>`) to zoom in/out, and click **`[X]`** or type `worldmap` again to hide it.
-- **Zero Idle Resource Usage:** Hidden by default (`worldmap` toggles it open or closed). While closed, city merchants, crafters, and low-end machines spend zero rendering or PNG encoding cycles.
-- **Auto-Generated Fog-of-War PNGs:** As you walk, ride, or sail across continents and oceans, `BatMUD_UI` passively records your visible terrain tiles (`#RRGGBB` colors) and generates a crisp `.png` map per continent (`laenor`, `rothikgen`, `ocean`, etc.) in pure Lua—including a cyan crosshair on your live `(X, Y)` position and clamped zoom bounds (`1x`–`8x`, configurable in `config.lua`).
+
+- **Draggable & Mouse-Wheel Zoomable Window (`worldmap`):** Hidden by default so city merchants, crafters, and low-end machines spend zero rendering cycles. When open, drag the title bar to position it anywhere on screen, scroll the mouse wheel over the map (or use `worldmap zoom <1-10>`) to zoom in/out, and click **`[X]`** or type `worldmap` again to hide it.
+- **Fast Fog-of-War `.bmp` Engine & Terrain Glyphs:** Passively records your visible overworld terrain tiles (`#RRGGBB` colors and ASCII symbols) while filtering out wandering animals and aggro mobs, and renders a player-centered `.bmp` map per continent (`laenor`, `rothikgen`, `ocean`, etc.) in pure Lua—complete with a centered cyan `*` player marker, daylight-locked colors, and crisp 5×7 terrain letters (`f`, `^`, `~`, `r`, `y`, `#`) at zoom levels `7x`–`10x`.
+- **21×13 `map` Command Harvesting:** Typing `map` on the overworld arms a one-shot, zero-idle-overhead capture of BatMUD's 21×13 glance map to harvest 273 mob-free tiles at once.
+- **Auto-Discovered Locations, Hover Tooltips & Custom Pins:** Automatically marks discovered towns, dungeons, and cities with gold diamond markers (`world_pois.lua`), displays coordinates and place names when hovering the mouse over the map, and renders warm-gold labels at close zoom levels (`8x`–`10x`, or toggled via `worldmap labels`). You can also drop custom markers anywhere with `worldmap pin <name>` and remove them with `worldmap unpin`.
 - **Optional User-Supplied Continent PNGs:** Prefer a pre-rendered full continent map without fog of war? Drop your own PNG files (such as `laenor.png`) into `<Mudlet Profile Folder>/BatMUD_UI_data/maps/` and `BatMUD_UI` will automatically display them in `auto` mode (or force them with `worldmap mode png`). Passive terrain harvesting continues in the background by default so your fog-of-war progress is preserved if you later remove your custom PNGs—or you can disable harvesting completely with `worldmap harvest off` for zero background processing.
-- **Update-Safe Storage:** All explored terrain data (`world_tiles.lua`), generated fog-of-war PNGs, and custom `maps/` images are stored in `<Mudlet Profile Folder>/BatMUD_UI_data/` outside the `BatMUD_UI/` package folder, so updating `BatMUD_UI.mpackage` or upgrading Mudlet builds never erases your map progress.
+- **Update-Safe Storage:** All explored terrain data (`world_tiles.lua`), saved locations (`world_pois.lua`), generated fog-of-war `.bmp` files, and custom `maps/` images are stored in `<Mudlet Profile Folder>/BatMUD_UI_data/` outside the `BatMUD_UI/` package folder, so updating `BatMUD_UI.mpackage` or upgrading Mudlet builds never erases your map progress.
+
 
 ## Commands
 
@@ -72,10 +75,14 @@ Normally, Mudlet's generic 2D mapper requires manual prompt detection (`find pro
 | **`mt clear`** | Clears both `@target` and `@lasttarget`. |
 | **`mapfix`** | Optional fallback to redraw special-exit dotted lines in Mudlet's 2D Mapper (`Alt+M`) for rare edge cases (such as after importing a saved map or editing a different area while standing outside it); normally updates automatically when dragging rooms. |
 | **`worldmap`** | Toggles the floating Overworld Continent Map window on or off. |
-| **`worldmap zoom <1-8>`** | Sets the overworld map pixel zoom level (clamped between `worldmapMinZoom` and `worldmapMaxZoom` in `config.lua`). |
-| **`worldmap mode <auto\|fog\|png>`** | Switches between `auto` (uses user-supplied `maps/<continent>.png` if present, otherwise fog-of-war PNG), `fog` (generated fog-of-war PNG), and `png` (user-supplied PNG only). |
+| **`worldmap zoom <1-10>`** | Sets the overworld map pixel zoom level (clamped between `worldmapMinZoom` and `worldmapMaxZoom` in `config.lua`). |
+| **`worldmap mode <auto\|fog\|png>`** | Switches between `auto` (uses user-supplied `maps/<continent>.png` if present, otherwise fog-of-war `.bmp`), `fog` (generated fog-of-war `.bmp`), and `png` (user-supplied PNG only). |
+| **`worldmap labels <auto\|on\|off>`** | Controls baked-in gold POI place names on the overworld map (`auto` shows them at zoom levels `8x`–`10x`, `on` always shows them, `off` uses mouse-hover tooltips only). |
+| **`worldmap pin <name>`** | Drops a custom gold diamond marker and label at your current overworld `(X, Y)` coordinates. |
+| **`worldmap unpin`** | Removes a custom map pin at your current overworld `(X, Y)` coordinates. |
 | **`worldmap harvest <on\|off>`** | Enables or disables passive background overworld terrain harvesting. |
-| **`worldmap save`** | Immediately saves explored overworld terrain tiles to disk (also saves automatically every 25 new tiles and on disconnect). |
+| **`worldmap save`** | Immediately saves explored overworld tiles and POIs to disk. |
+| **`map`** | Sends `map` to BatMUD and captures the 21×13 glance grid (273 mob-free tiles) onto your overworld fog-of-war map. |
 
 ## License & Disclosure
 - Released under the **MIT License**.

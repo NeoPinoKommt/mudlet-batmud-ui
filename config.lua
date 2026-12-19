@@ -7,4 +7,4 @@ created = "2026-12-15T17:00:00+0200"
 -- these are zoom clamp defaults
 BatUI = BatUI or {}
 BatUI.worldmapMinZoom = BatUI.worldmapMinZoom or 1
-BatUI.worldmapMaxZoom = BatUI.worldmapMaxZoom or 8
+BatUI.worldmapMaxZoom = BatUI.worldmapMaxZoom or 10
