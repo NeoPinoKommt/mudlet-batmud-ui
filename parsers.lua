@@ -24,6 +24,8 @@ BatUI.State = BatUI.State or {
     level = 0,
     expPool = 0,
   },
+  customRelays = {},
+  pendingWebLinks = {},
 }
 
 local function formatNumber(n)
@@ -47,7 +49,14 @@ function BatUI.refreshLocationBar()
   end
 
   local expText = string.format("<span style='color:#ebcb8b'>Exp: %s</span>", formatNumber(BatUI.State.char.expPool))
-  BatUI.GUI.locationBar:echo(string.format("%s &nbsp;|&nbsp; %s", posText, expText))
+  local relays = BatUI.State.customRelays or {}
+  local repVal = relays.guild_rep or relays.reputation or relays.rep
+  if repVal and tostring(repVal) ~= "" then
+    local repText = string.format("<span style='color:#88c0d0'>Rep: %s</span>", tostring(repVal))
+    BatUI.GUI.locationBar:echo(string.format("%s &nbsp;|&nbsp; %s &nbsp;|&nbsp; %s", posText, expText, repText))
+  else
+    BatUI.GUI.locationBar:echo(string.format("%s &nbsp;|&nbsp; %s", posText, expText))
+  end
 end
 
 -- Helper: Render a single party member card into the 3x3 grid
@@ -304,6 +313,37 @@ BatUI.mapLineWatcherId = tempTimer(0.1, function()
 end, true)
 
 -- Dispatch table indexed by 2-digit BatMUD control code
+local function applyLinkOnRecentLines(winName, targetText, url)
+  if not winName or not targetText or targetText == "" or not url or url == "" then return end
+  local lastLine = getLastLineNumber(winName)
+  local firstLine = math.max(0, lastLine - 6)
+  for lineNum = lastLine, firstLine, -1 do
+    if moveCursor(winName, 0, lineNum) and selectString(winName, targetText, 1) >= 0 then
+      setLink(winName, string.format("openUrl(%q)", url), url)
+      deselect(winName)
+      moveCursorEnd(winName)
+      return true
+    end
+  end
+  moveCursorEnd(winName)
+  return false
+end
+
+local function linkifyMessageWindow(winName, body)
+  if not winName or not body or body == "" then return end
+  local pending = BatUI.State.pendingWebLinks or {}
+  if #pending > 0 then
+    for _, item in ipairs(pending) do
+      applyLinkOnRecentLines(winName, item.label, item.url)
+    end
+    BatUI.State.pendingWebLinks = {}
+  end
+  local clean = body:gsub("#%x%x%x%x%x%x", ""):gsub("#[rRbBiIuUsS]", "")
+  for url in clean:gmatch("https?://[^%s<>\"%)']+") do
+    applyLinkOnRecentLines(winName, url, url)
+  end
+end
+
 BatUI.Handlers = {
   -- 05 / 06: Connection status
   ["05"] = function()
@@ -341,8 +381,10 @@ BatUI.Handlers = {
       BatUI.GUI.battleWin:hecho(body)
     elseif arg:match("^chan_") then
       BatUI.GUI.chatWin:hecho(body)
+      linkifyMessageWindow(BatUI.GUI.chatWin.name, body)
     else
       hecho(body)
+      linkifyMessageWindow("main", body)
     end
   end,
 
@@ -350,6 +392,17 @@ BatUI.Handlers = {
   ["11"] = function(arg)
     if arg == "map" or arg == "spec_map" then
       BatUI.GUI.mapWin:clear()
+    end
+  end,
+
+  -- 30: External web hyperlink (<url>|<label>)
+  ["30"] = function(arg, body)
+    local url = (arg and arg ~= "") and arg or body
+    local label = (body and body ~= "") and body or url
+    if url and url:match("^https?://") and label and label ~= "" then
+      BatUI.State.pendingWebLinks = BatUI.State.pendingWebLinks or {}
+      table.insert(BatUI.State.pendingWebLinks, { url = url, label = label })
+      applyLinkOnRecentLines("main", label, url)
     end
   end,
 
@@ -410,6 +463,15 @@ BatUI.Handlers = {
       BatUI.State.char.race = race
       BatUI.State.char.level = tonumber(level) or 0
       BatUI.State.char.expPool = tonumber(expPool) or 0
+      BatUI.refreshLocationBar()
+    end
+  end,
+
+  -- 53: Live unspent/free experience pool (<exp>)
+  ["53"] = function(_, body)
+    local expPool = tonumber(body:match("^%s*(%d+)%s*$"))
+    if expPool then
+      BatUI.State.char.expPool = expPool
       BatUI.refreshLocationBar()
     end
   end,
@@ -569,9 +631,17 @@ BatUI.Handlers = {
     end
   end,
 
-  -- 99: Custom relays including BAT_MAPPER indoor room updates & overworld POI auto-discovery
+  -- 99: Custom relays (BAT_MAPPER room updates + generic key/value relays like guild reputation)
   ["99"] = function(_, body)
-    if not body:match("^BAT_MAPPER;;") then return end
+    if not body:match("^BAT_MAPPER;;") then
+      local _, key, val = body:match("^(%d+)%s+(%S+)%s+(.+)$")
+      if key and val then
+        BatUI.State.customRelays = BatUI.State.customRelays or {}
+        BatUI.State.customRelays[key:lower()] = val
+        BatUI.refreshLocationBar()
+      end
+      return
+    end
     local parts = {}
     local start = 1
     while true do
