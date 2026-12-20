@@ -15,7 +15,7 @@ A native Mudlet Geyser UI package for [BatMUD](https://bat.org) powered by BatMU
 
 Requires **Mudlet 5.1.0+** (or a **Mudlet Public Test Build** from **2026-12-20 / commit `ce9189f` or newer**, which includes `setCustomEscapeDelimiters()` support merged in [Mudlet PR #13345](https://github.com)):
 
-* **Download the latest Public Test Build** for Windows, macOS, or Linux from **[Mudlet Public Test Builds](https://mudlet.org)** (or browse daily builds at **[Mudlet Snapshots](https://mudlet.org)**).
+* **Download the latest Public Test Build** for Windows, macOS, or Linux from **[Mudlet Public Test Builds](https://mudlet.org)** (or browse daily builds at **[Mudlet Snapshots](https://make.mudlet.org/snapshots/)**).
 * Public Test Builds install and run side-by-side without overwriting your stable Mudlet installation.
 
 ## Installation
