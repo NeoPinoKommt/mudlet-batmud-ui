@@ -11,13 +11,12 @@ A native Mudlet Geyser UI package for [BatMUD](https://bat.org) powered by BatMU
 - **Toggleable Overworld Continent Map (`worldmap`):** Floating, low-resource continent map window with pure-Lua fog-of-war exploration PNG generation, ocean/ferry horizon tracking, and optional user-supplied full continent PNG support.
 - **Dedicated Channel & Combat Consoles:** Separates chat channels (`chan_*`) and battle spam (`spec_battle`) from the main window while suppressing prompt spam.
 
-## Requirements & Test Builds
-Requires a build of Mudlet with `setCustomEscapeDelimiters()` support from [Mudlet PR #13345](https://github.com) until merged into an official Mudlet release.
+### Requirements
 
-You can download and run the pre-built PR test snapshots directly (no installation required—just unzip/extract and run):
-- **Windows (64-bit):** [Mudlet-5.1.0-testing-pr13345-62e3f43-windows-64.zip](https://make.mudlet.org/snapshots/5e857c/Mudlet-5.1.0-testing-pr13345-1603410-windows-64.zip)
-- **macOS (Apple Silicon / ARM64):** [Mudlet-5.1.0-testing-pr13345-62e3f43-arm64.dmg](https://make.mudlet.org/snapshots/feb348/Mudlet-5.1.0-testing-pr13345-1603410-arm64.dmg)
-- **Linux (x64 AppImage):** [Mudlet-5.1.0-testing-pr13345-62e3f43-linux-x64.AppImage.tar](https://make.mudlet.org/snapshots/72725a/Mudlet-5.1.0-testing-pr13345-1603410-linux-x64.AppImage.tar)
+Requires **Mudlet 5.1.0+** (or a **Mudlet Public Test Build** from **2026-12-20 / commit `ce9189f` or newer**, which includes `setCustomEscapeDelimiters()` support merged in [Mudlet PR #13345](https://github.com)):
+
+* **Download the latest Public Test Build** for Windows, macOS, or Linux from **[Mudlet Public Test Builds](https://mudlet.org)** (or browse daily builds at **[Mudlet Snapshots](https://mudlet.org)**).
+* Public Test Builds install and run side-by-side without overwriting your stable Mudlet installation.
 
 ## Installation
 1. Download and launch one of the Mudlet test builds above.
