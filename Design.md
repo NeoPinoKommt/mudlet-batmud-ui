@@ -77,7 +77,7 @@ BatMUD's background data reports player location prefixed by continent name (e.g
 5. Implementation Roadmap
 
 • [x] Research & Prototyping: Benchmarked Lua background-image approach; evaluated Qt6 QGraphicsView vs. custom QWidget painting and verified TMainConsole widget registration in Mudlet.
-• [ ] Phase 1 — Mudlet C++ Widget (feat/image-viewport): Implement TImageViewport (QGraphicsView + QGraphicsScene) with mouse-wheel zoom, drag pan, and TMainConsole lifecycle management.
-• [ ] Phase 2 — In-RAM Painting & Markers: Add QImage tile blitting with tileset caching, saveImageViewport PNG export, marker overlay items, and click callbacks in TLuaInterpreter.
-• [ ] Phase 3 — mudlet-batmud-ui Integration: Replace the slow Lua map renderer with TImageViewport calls, wire up laenor and multi-continent switching, and implement RAM-cached JSON marker persistence on mapsave / exit.
+• [x] Phase 1 — Mudlet C++ Widget (feat/image-viewport): Implement TImageViewport (QGraphicsView + QGraphicsScene) with mouse-wheel zoom, drag pan, and TMainConsole lifecycle management.
+• [x] Phase 2 — In-RAM Painting & Markers: Add QImage tile blitting with tileset caching, saveImageViewport PNG export, marker overlay items, and click callbacks in TLuaInterpreter.
+• [x] Phase 3 — mudlet-batmud-ui Integration: Replace the slow Lua map renderer with TImageViewport calls, wire up laenor and multi-continent switching, and implement RAM-cached JSON marker persistence on mapsave / exit.
 • [ ] Phase 4 — Documentation & Upstream PR: Document the new ImageViewport Lua functions for the Mudlet Wiki and submit the PR upstream to Mudlet.
