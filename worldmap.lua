@@ -1,20 +1,26 @@
 BatUI = BatUI or {}
 BatUI.WorldMap = BatUI.WorldMap or {
-  tiles = {},      -- [continent][x][y] = "RRGGBB:char" (backward-compatible with "RRGGBB")
-  pois = {},       -- [continent][key] = { x = x, y = y, name = "Name", manual = bool }
-  dirty = {},      -- [continent] = true when new tiles or POIs need BMP re-encoding
-  zoom = 3,        -- pixels per tile (clamped between minZoom and maxZoom)
-  mode = "auto",   -- "auto", "fog", or "png"
-  labels = "auto", -- "auto" (shown at zoom >= 8), "on" (always), or "off" (hover only)
-  harvest = true,  -- passive background harvesting toggle
-  visible = false, -- hidden by default for zero resource usage
-  hoverText = nil, -- active mouse-hover POI/coordinate tooltip
+  tiles = {},         -- [continent][x][y] = "RRGGBB:char:D|N"
+  pois = {},          -- [continent][key] = { x = x, y = y, name = "Name", manual = bool }
+  dirty = {},         -- [continent] = true when new tiles or POIs need saving
+  activeCont = nil,   -- currently loaded continent in TImageViewport
+  painted = {},       -- [continent][x][y] = last painted val in current viewport session
+  zoom = 3,           -- camera zoom multiplier
+  mode = "auto",      -- "auto", "fog", or "png"
+  labels = "auto",    -- "auto", "on", or "off"
+  harvest = true,     -- passive background harvesting toggle
+  visible = false,    -- hidden by default for zero resource usage
+  hoverText = nil,    -- active click/POI info in header
 }
 
 BatUI.WorldMapDir = getMudletHomeDir() .. "/BatMUD_UI_data"
 BatUI.WorldMapTilesFile = BatUI.WorldMapDir .. "/world_tiles.lua"
 BatUI.WorldMapPoisFile = BatUI.WorldMapDir .. "/world_pois.lua"
 BatUI.WorldMapUserPngDir = BatUI.WorldMapDir .. "/maps"
+BatUI.WorldMapTilesetFile = BatUI.WorldMapDir .. "/world_tileset.png"
+
+local VIEWPORT_NAME = "BatUI_WorldMapViewport"
+local TILE_SIZE = 8
 
 function BatUI.ensureWorldMapDirs()
   if not io.exists(BatUI.WorldMapDir) then
@@ -25,8 +31,19 @@ function BatUI.ensureWorldMapDirs()
   end
 end
 
+function BatUI.flushActiveViewportPng()
+  local cont = BatUI.WorldMap.activeCont
+  if not cont or not BatUI.WorldMap.viewportCreated then return end
+  if not BatUI.WorldMap.dirty[cont] then return end
+  BatUI.ensureWorldMapDirs()
+  local outPng = string.format("%s/world_%s.png", BatUI.WorldMapDir, cont)
+  saveImageViewport(VIEWPORT_NAME, outPng)
+  BatUI.WorldMap.dirty[cont] = false
+end
+
 function BatUI.saveWorldMap()
   BatUI.ensureWorldMapDirs()
+  BatUI.flushActiveViewportPng()
   table.save(BatUI.WorldMapTilesFile, BatUI.WorldMap.tiles)
   table.save(BatUI.WorldMapPoisFile, BatUI.WorldMap.pois)
 end
@@ -45,71 +62,97 @@ function BatUI.loadWorldMap()
   end
 end
 
--- Instant zero-checksum 24-bit BMP writer (~0.3 ms per frame, natively supported by Qt border-image)
-local function u16le(v)
-  return string.char(v % 256, math.floor(v / 256) % 256)
+-- Minimal uncompressed PNG encoder (Lua 5.1 compatible) used once to generate the 8x8 terrain glyph tileset atlas
+local function bxor32(a, b)
+  local res, p = 0, 1
+  for _ = 1, 32 do
+    local aa, bb = a % 2, b % 2
+    if aa ~= bb then
+      res = res + p
+    end
+    a = math.floor(a / 2)
+    b = math.floor(b / 2)
+    p = p * 2
+  end
+  return res
 end
 
-local function u32le(v)
+local crcTable = {}
+for n = 0, 255 do
+  local c = n
+  for _ = 1, 8 do
+    if (c % 2) == 1 then
+      c = bxor32(math.floor(c / 2), 0xEDB88320)
+    else
+      c = math.floor(c / 2)
+    end
+  end
+  crcTable[n] = c
+end
+
+local function crc32(str)
+  local c = 0xFFFFFFFF
+  for i = 1, #str do
+    local idx = bxor32(c % 256, str:byte(i))
+    c = bxor32(math.floor(c / 256), crcTable[idx])
+  end
+  return bxor32(c, 0xFFFFFFFF)
+end
+
+local function u32be(v)
   return string.char(
-    v % 256,
-    math.floor(v / 256) % 256,
+    math.floor(v / 16777216) % 256,
     math.floor(v / 65536) % 256,
-    math.floor(v / 16777216) % 256
+    math.floor(v / 256) % 256,
+    v % 256
   )
 end
 
-function BatUI.writeBmpRGB(path, width, height, bgrRows)
-  -- bgrRows is ordered bottom-to-top, each row padded to a multiple of 4 bytes
-  local rowStride = width * 3
-  local padLen = (4 - (rowStride % 4)) % 4
-  local padStr = string.rep("\000", padLen)
-  local paddedRows = {}
-  for i = #bgrRows, 1, -1 do
-    table.insert(paddedRows, bgrRows[i] .. padStr)
-  end
-  local pixelData = table.concat(paddedRows)
-  local fileSize = 54 + #pixelData
+local function pngChunk(tag, data)
+  return u32be(#data) .. tag .. data .. u32be(crc32(tag .. data))
+end
 
-  local header = "BM"
-    .. u32le(fileSize)
-    .. "\000\000\000\000"
-    .. u32le(54)
-    .. u32le(40)
-    .. u32le(width)
-    .. u32le(height)
-    .. u16le(1)
-    .. u16le(24)
-    .. u32le(0)
-    .. u32le(#pixelData)
-    .. u32le(2835)
-    .. u32le(2835)
-    .. u32le(0)
-    .. u32le(0)
+local function writeRgbPng(path, w, h, rgbRows)
+  local raw = {}
+  for y = 1, h do
+    raw[#raw + 1] = "\000" .. rgbRows[y]
+  end
+  local uncompressed = table.concat(raw)
+  local zParts = { "\120\001" }
+  local pos = 1
+  local len = #uncompressed
+  local s1, s2 = 1, 0
+  for i = 1, len do
+    s1 = (s1 + uncompressed:byte(i)) % 65521
+    s2 = (s2 + s1) % 65521
+  end
+  while pos <= len do
+    local chunkEnd = math.min(pos + 65534, len)
+    local block = uncompressed:sub(pos, chunkEnd)
+    local bfinal = (chunkEnd == len) and "\001" or "\000"
+    local blen = #block
+    local nlen = 65535 - blen
+    zParts[#zParts + 1] = bfinal
+      .. string.char(blen % 256, math.floor(blen / 256) % 256, nlen % 256, math.floor(nlen / 256) % 256)
+      .. block
+    pos = chunkEnd + 1
+  end
+  zParts[#zParts + 1] = u32be(s2 * 65536 + s1)
+
+  local ihdr = u32be(w) .. u32be(h) .. "\008\002\000\000\000"
+  local png = "\137PNG\r\n\026\n"
+    .. pngChunk("IHDR", ihdr)
+    .. pngChunk("IDAT", table.concat(zParts))
+    .. pngChunk("IEND", "")
 
   local f = io.open(path, "wb")
-  if f then
-    f:write(header)
-    f:write(pixelData)
-    f:close()
-    return true
-  end
-  return false
+  if not f then return false end
+  f:write(png)
+  f:close()
+  return true
 end
 
-local hexBgrCache = {}
-local function hexToBgrBytes(hex)
-  local cached = hexBgrCache[hex]
-  if cached then return cached end
-  local r = tonumber(hex:sub(1, 2), 16) or 0
-  local g = tonumber(hex:sub(3, 4), 16) or 0
-  local b = tonumber(hex:sub(5, 6), 16) or 0
-  local bytes = string.char(b, g, r)
-  hexBgrCache[hex] = bytes
-  return bytes
-end
-
--- Complete 5x7 bitmap glyphs for all BatMUD overworld terrain symbols (shown at zoom >= 7)
+-- Complete 5x7 bitmap glyphs for all BatMUD overworld terrain symbols
 local TERRAIN_GLYPHS_5X7 = {
   ["f"] = { "01110", "01000", "11110", "01000", "01000", "01000", "01000" },
   ["F"] = { "11111", "10000", "11110", "10000", "10000", "10000", "10000" },
@@ -162,29 +205,91 @@ local TERRAIN_GLYPHS_5X7 = {
   ["y"] = { "00000", "00000", "10001", "10001", "01111", "00001", "01110" },
 }
 
--- 3x5 micro-font (~60% height of 5x7 glyphs) for baked-in gold POI labels at zoom >= 8
-local MICRO_FONT_3X5 = {
-  A = { "010", "101", "111", "101", "101" }, B = { "110", "101", "110", "101", "110" },
-  C = { "011", "100", "100", "100", "011" }, D = { "110", "101", "101", "101", "110" },
-  E = { "111", "100", "110", "100", "111" }, F = { "111", "100", "110", "100", "100" },
-  G = { "011", "100", "101", "101", "011" }, H = { "101", "101", "111", "101", "101" },
-  I = { "111", "010", "010", "010", "111" }, J = { "001", "001", "001", "101", "010" },
-  K = { "101", "101", "110", "101", "101" }, L = { "100", "100", "100", "100", "111" },
-  M = { "101", "111", "101", "101", "101" }, N = { "101", "111", "111", "101", "101" },
-  O = { "010", "101", "101", "101", "010" }, P = { "110", "101", "110", "100", "100" },
-  Q = { "010", "101", "101", "111", "011" }, R = { "110", "101", "110", "101", "101" },
-  S = { "011", "100", "010", "001", "110" }, T = { "111", "010", "010", "010", "010" },
-  U = { "101", "101", "101", "101", "111" }, V = { "101", "101", "101", "101", "010" },
-  W = { "101", "101", "101", "111", "101" }, X = { "101", "101", "010", "101", "101" },
-  Y = { "101", "101", "010", "010", "010" }, Z = { "111", "001", "010", "100", "111" },
-  ["0"] = { "111", "101", "101", "101", "111" }, ["1"] = { "010", "110", "010", "010", "111" },
-  ["2"] = { "110", "001", "010", "100", "111" }, ["3"] = { "110", "001", "010", "001", "110" },
-  ["4"] = { "101", "101", "111", "001", "001" }, ["5"] = { "111", "100", "110", "001", "110" },
-  ["6"] = { "011", "100", "110", "101", "010" }, ["7"] = { "111", "001", "010", "010", "010" },
-  ["8"] = { "111", "101", "111", "101", "111" }, ["9"] = { "010", "101", "011", "001", "110" },
-  ["-"] = { "000", "000", "111", "000", "000" }, ["'"] = { "010", "010", "000", "000", "000" },
-  [" "] = { "000", "000", "000", "000", "000" },
+-- Ordered glyph columns and color rows for the 8x8 PNG tileset atlas
+local ATLAS_CHARS = {
+  " ", "f", "F", "^", "~", "=", "#", "r", "R", "+", "-", "|", "/", "\\", "z", "?", ".", ",",
+  "s", "S", "h", "H", "b", "B", "j", "J", "t", "T", "c", "C", "v", "V", "d", "D", "p", "P",
+  "g", "G", "w", "W", "m", "M", "x", "o", "%", "&", "@", "!", "*", "y"
 }
+local ATLAS_CHAR_INDEX = {}
+for idx, ch in ipairs(ATLAS_CHARS) do
+  ATLAS_CHAR_INDEX[ch] = idx - 1
+end
+
+local ATLAS_COLORS = {
+  "008000", "00AA00", "00FF00", "808000", "AAAA00", "FFFF00",
+  "000080", "0000AA", "0000FF", "008080", "00AAAA", "00FFFF",
+  "800000", "AA0000", "FF0000", "880000", "990000", "800080",
+  "AA00AA", "FF00FF", "808080", "AAAAAA", "CCCCCC", "FFFFFF",
+  "777777", "555555", "336633", "664422", "886633", "446688"
+}
+local ATLAS_COLOR_INDEX = {}
+for idx, hex in ipairs(ATLAS_COLORS) do
+  ATLAS_COLOR_INDEX[hex] = idx - 1
+end
+
+local function hexToRgbBytes(hex)
+  local r = tonumber(hex:sub(1, 2), 16) or 128
+  local g = tonumber(hex:sub(3, 4), 16) or 128
+  local b = tonumber(hex:sub(5, 6), 16) or 128
+  return string.char(r, g, b)
+end
+
+local function nearestAtlasColorRow(hex)
+  local up = (hex or "808080"):upper()
+  if ATLAS_COLOR_INDEX[up] then return ATLAS_COLOR_INDEX[up] end
+  local r = tonumber(up:sub(1, 2), 16) or 128
+  local g = tonumber(up:sub(3, 4), 16) or 128
+  local b = tonumber(up:sub(5, 6), 16) or 128
+  local bestIdx, bestDist = 20, math.huge
+  for idx, cand in ipairs(ATLAS_COLORS) do
+    local cr = tonumber(cand:sub(1, 2), 16)
+    local cg = tonumber(cand:sub(3, 4), 16)
+    local cb = tonumber(cand:sub(5, 6), 16)
+    local d = (r - cr) ^ 2 + (g - cg) ^ 2 + (b - cb) ^ 2
+    if d < bestDist then
+      bestDist = d
+      bestIdx = idx - 1
+    end
+  end
+  ATLAS_COLOR_INDEX[up] = bestIdx
+  return bestIdx
+end
+
+function BatUI.ensureTilesetAtlas()
+  BatUI.ensureWorldMapDirs()
+  if io.exists(BatUI.WorldMapTilesetFile) then return true end
+
+  local cols = #ATLAS_CHARS
+  local rows = #ATLAS_COLORS
+  local w = cols * TILE_SIZE
+  local h = rows * TILE_SIZE
+  local bgRgb = "\022\024\029" -- #16181D dark backing behind glyphs
+  local rgbRows = {}
+
+  for rowIdx = 1, rows do
+    local fgRgb = hexToRgbBytes(ATLAS_COLORS[rowIdx])
+    for py = 0, TILE_SIZE - 1 do
+      local rowPixels = {}
+      for colIdx = 1, cols do
+        local ch = ATLAS_CHARS[colIdx]
+        local glyph = TERRAIN_GLYPHS_5X7[ch]
+        for px = 0, TILE_SIZE - 1 do
+          local lit = false
+          if glyph and px >= 1 and px <= 5 and py >= 0 and py <= 6 then
+            lit = (glyph[py + 1]:sub(px, px) == "1")
+          elseif not glyph and px >= 1 and px <= 6 and py >= 1 and py <= 6 then
+            lit = true
+          end
+          rowPixels[#rowPixels + 1] = lit and fgRgb or bgRgb
+        end
+      end
+      rgbRows[#rgbRows + 1] = table.concat(rowPixels)
+    end
+  end
+
+  return writeRgbPng(BatUI.WorldMapTilesetFile, w, h, rgbRows)
+end
 
 function BatUI.markWorldMapDirty(cont)
   BatUI.WorldMap.dirty[cont] = true
@@ -196,14 +301,12 @@ function BatUI.markWorldMapDirty(cont)
   end)
 end
 
--- Adds a discovered entrance or manual player pin at (x, y), deduplicating multi-tile cities within 15 tiles
 function BatUI.addWorldPoi(continent, x, y, name, isManual)
   if not continent or not x or not y or not name or name == "" then return end
   local cont = continent:lower()
   BatUI.WorldMap.pois[cont] = BatUI.WorldMap.pois[cont] or {}
   local cleanName = name:gsub("^%l", string.upper)
 
-  -- For automatic area discoveries, skip if the same area name is already recorded within 15 tiles
   if not isManual then
     for _, existingPoi in pairs(BatUI.WorldMap.pois[cont]) do
       if existingPoi.name:lower() == cleanName:lower() then
@@ -222,6 +325,9 @@ function BatUI.addWorldPoi(continent, x, y, name, isManual)
     BatUI.WorldMap.pois[cont][key] = { x = x, y = y, name = cleanName, manual = (isManual == true) }
     BatUI.markWorldMapDirty(cont)
     BatUI.saveWorldMap()
+    if BatUI.WorldMap.visible and BatUI.WorldMap.activeCont == cont and BatUI.syncWorldMapMarkers then
+      BatUI.syncWorldMapMarkers(cont)
+    end
   end
 end
 
@@ -232,12 +338,14 @@ function BatUI.removeWorldPoi(continent, x, y)
   if BatUI.WorldMap.pois[cont] and BatUI.WorldMap.pois[cont][key] then
     BatUI.WorldMap.pois[cont][key] = nil
     BatUI.markWorldMapDirty(cont)
+    if BatUI.WorldMap.viewportCreated and BatUI.WorldMap.activeCont == cont then
+      removeImageViewportMarker(VIEWPORT_NAME, "poi_" .. key)
+    end
     return true
   end
   return false
 end
 
--- Records intermediate (X, Y) coordinates during fast server-side 'travel' bursts
 function BatUI.recordTravelCoord(continent, x, y)
   if not BatUI.WorldMap.harvest or not continent or not x or not y then return end
   local cont = continent:lower()
@@ -245,22 +353,38 @@ function BatUI.recordTravelCoord(continent, x, y)
   local mapGrid = BatUI.WorldMap.tiles[cont]
   mapGrid[x] = mapGrid[x] or {}
   if not mapGrid[x][y] then
-    mapGrid[x][y] = "777777:r"
+    mapGrid[x][y] = "777777:r:N"
     BatUI.markWorldMapDirty(cont)
+    if BatUI.WorldMap.visible and BatUI.WorldMap.activeCont == cont and BatUI.paintSingleWorldTile then
+      BatUI.paintSingleWorldTile(cont, x, y, "777777:r:N")
+    end
   end
 end
 
--- Wandering mob/animal/player colors in BatMUD spec_map (never saved as permanent terrain)
 local MOB_COLORS = {
-  ["00FF00"] = true, -- passive animal/mob bright green (e.g. zebra, rhino)
-  ["FF0000"] = true, -- aggressive mob bright red
-  ["FF3333"] = true, -- aggressive mob light red
-  ["00FFFF"] = true, -- player/NPC bright cyan
-  ["FF00FF"] = true, -- magical/NPC magenta
-  ["FFFFFF"] = true, -- player/marker white
+  ["00FF00"] = true, ["FF0000"] = true, ["FF3333"] = true,
+  ["00FFFF"] = true, ["FF00FF"] = true, ["FFFFFF"] = true,
 }
 
--- Parses BatMUD's 19-char spec_map box and stores "RRGGBB:char:D" (day) or "RRGGBB:char:N" (night/red)
+local function applyHarvestedTile(cont, tx, ty, cell)
+  local mapGrid = BatUI.WorldMap.tiles[cont]
+  mapGrid[tx] = mapGrid[tx] or {}
+  local prev = mapGrid[tx][ty]
+  local prevLocked = prev and prev:sub(10, 10) == "D"
+  local isNightRed = (cell.color == "990000" or cell.color == "AA0000" or cell.color == "FF0000" or cell.color == "880000")
+  local lockTag = isNightRed and "N" or "D"
+  local val = cell.color .. ":" .. cell.ch .. ":" .. lockTag
+
+  if not prevLocked and prev ~= val then
+    mapGrid[tx][ty] = val
+    if BatUI.WorldMap.visible and BatUI.WorldMap.activeCont == cont and BatUI.paintSingleWorldTile then
+      BatUI.paintSingleWorldTile(cont, tx, ty, val)
+    end
+    return true
+  end
+  return false
+end
+
 function BatUI.harvestSpecMap(rawBody)
   if not BatUI.WorldMap.harvest then return end
   if not rawBody or rawBody:find("NoMapSupport", 1, true) then return end
@@ -317,33 +441,18 @@ function BatUI.harvestSpecMap(rawBody)
 
   local cont = loc.continent:lower()
   BatUI.WorldMap.tiles[cont] = BatUI.WorldMap.tiles[cont] or {}
-  local mapGrid = BatUI.WorldMap.tiles[cont]
   local added = false
 
   local startRow = math.max(1, centerRowIdx - 2)
   local endRow = math.min(#gridRows, centerRowIdx + 2)
   for r = startRow, endRow do
-    -- North (r < centerRowIdx) = +dy; South (r > centerRowIdx) = -dy to match BatMUD Code 60 Y-axis
     local dy = r - centerRowIdx
     local row = gridRows[r]
     for c = 1, 19 do
       local cell = row[c]
-        if cell and cell.ch ~= " " and cell.ch ~= "*" and not MOB_COLORS[cell.color] then
-        local dx = c - 10
-        local tx, ty = loc.x + dx, loc.y + dy
-        mapGrid[tx] = mapGrid[tx] or {}
-
-        local prev = mapGrid[tx][ty]
-        local prevLocked = prev and prev:sub(10, 10) == "D"
-        local isNightRed = (cell.color == "990000" or cell.color == "AA0000" or cell.color == "FF0000" or cell.color == "880000")
-        local lockTag = isNightRed and "N" or "D"
-        local val = cell.color .. ":" .. cell.ch .. ":" .. lockTag
-
-        if not prevLocked then
-          if prev ~= val then
-            mapGrid[tx][ty] = val
-            added = true
-          end
+      if cell and cell.ch ~= " " and cell.ch ~= "*" and not MOB_COLORS[cell.color] then
+        if applyHarvestedTile(cont, loc.x + (c - 10), loc.y + dy, cell) then
+          added = true
         end
       end
     end
@@ -354,20 +463,17 @@ function BatUI.harvestSpecMap(rawBody)
   end
 end
 
--- Parses BatMUD's 21x13 'map' command output (273 mob-free tiles centered on '*' at col 11, row 7)
 function BatUI.harvestBigMap(coloredRows)
   if not BatUI.WorldMap.harvest or not coloredRows or #coloredRows < 13 then return end
 
   local loc = BatUI.State and BatUI.State.location
   if not loc or loc.indoors or not loc.continent or not loc.x or not loc.y then return end
 
-  -- Verify row 7 has '*' at column 11
   local centerRow = coloredRows[7]
   if not centerRow or not centerRow[11] or centerRow[11].ch ~= "*" then return end
 
   local cont = loc.continent:lower()
   BatUI.WorldMap.tiles[cont] = BatUI.WorldMap.tiles[cont] or {}
-  local mapGrid = BatUI.WorldMap.tiles[cont]
   local added = false
 
   for r = 1, 13 do
@@ -377,21 +483,8 @@ function BatUI.harvestBigMap(coloredRows)
       for c = 1, 21 do
         local cell = row[c]
         if cell and cell.ch ~= " " and cell.ch ~= "*" then
-          local dx = c - 11
-          local tx, ty = loc.x + dx, loc.y + dy
-          mapGrid[tx] = mapGrid[tx] or {}
-
-          local prev = mapGrid[tx][ty]
-          local prevLocked = prev and prev:sub(10, 10) == "D"
-          local isNightRed = (cell.color == "990000" or cell.color == "AA0000" or cell.color == "FF0000" or cell.color == "880000")
-          local lockTag = isNightRed and "N" or "D"
-          local val = cell.color .. ":" .. cell.ch .. ":" .. lockTag
-
-          if not prevLocked then
-            if prev ~= val then
-              mapGrid[tx][ty] = val
-              added = true
-            end
+          if applyHarvestedTile(cont, loc.x + (c - 11), loc.y + dy, cell) then
+            added = true
           end
         end
       end
@@ -406,183 +499,214 @@ function BatUI.harvestBigMap(coloredRows)
   end
 end
 
-local function setPixel(buf, w, h, x, y, bgr)
-  if x < 0 or x >= w or y < 0 or y >= h then return end
-  buf[y * w + x + 1] = bgr
-end
+local DEFAULT_CANVAS_TILES = 512
+local MAX_CANVAS_TILES = 2048 -- hard cap: 2048 * 8 = 16384 px (~1 GB max)
 
-local function drawMicroLabel(buf, w, h, startX, startY, text, fgBgr, outlineBgr)
-  local upper = text:upper():sub(1, 22)
-  local cx = startX
-  for i = 1, #upper do
-    local ch = upper:sub(i, i)
-    local glyph = MICRO_FONT_3X5[ch] or MICRO_FONT_3X5[" "]
-    -- 1-pixel dark halo so warm-gold text stays readable over bright terrain glyphs
-    for gy = 1, 5 do
-      local rowStr = glyph[gy]
-      for gx = 1, 3 do
-        if rowStr:sub(gx, gx) == "1" then
-          local px, py = cx + gx - 1, startY + gy - 1
-          for oy = -1, 1 do
-            for ox = -1, 1 do
-              setPixel(buf, w, h, px + ox, py + oy, outlineBgr)
-            end
-          end
-        end
-      end
-    end
-    for gy = 1, 5 do
-      local rowStr = glyph[gy]
-      for gx = 1, 3 do
-        if rowStr:sub(gx, gx) == "1" then
-          setPixel(buf, w, h, cx + gx - 1, startY + gy - 1, fgBgr)
-        end
-      end
-    end
-    cx = cx + 4
+local function computeContinentBounds(cont)
+  local minX, minY = math.huge, math.huge
+  local maxX, maxY = -math.huge, -math.huge
+
+  local function includeCoord(x, y)
+    if not x or not y then return end
+    if x < minX then minX = x end
+    if y < minY then minY = y end
+    if x > maxX then maxX = x end
+    if y > maxY then maxY = y end
   end
-end
-
-function BatUI.renderContinentMap(continent)
-  continent = (continent or ""):lower()
-  if continent == "" then return nil end
-
-  BatUI.ensureWorldMapDirs()
-  local outPath = string.format("%s/world_%s.bmp", BatUI.WorldMapDir, continent)
-  local mapGrid = BatUI.WorldMap.tiles[continent] or {}
-  local poiMap = BatUI.WorldMap.pois[continent] or {}
 
   local loc = BatUI.State and BatUI.State.location
-  local px = (loc and loc.continent and loc.continent:lower() == continent) and loc.x or nil
-  local py = (loc and loc.continent and loc.continent:lower() == continent) and loc.y or nil
-  if not px or not py then return nil end
-
-  local zoom = math.max(BatUI.worldmapMinZoom or 1, math.min(BatUI.worldmapMaxZoom or 10, BatUI.WorldMap.zoom or 3))
-  local radiusX = math.max(18, math.floor(195 / zoom))
-  local radiusY = math.max(16, math.floor(165 / zoom))
-  local minX, maxX = px - radiusX, px + radiusX
-  local minY, maxY = py - radiusY, py + radiusY
-  local tilesW = maxX - minX + 1
-  local tilesH = maxY - minY + 1
-  local imgW = tilesW * zoom
-  local imgH = tilesH * zoom
-
-  -- Save current viewport bounds for accurate mouse-hover coordinate mapping
-  BatUI.WorldMap.viewBounds = { minX = minX, maxX = maxX, minY = minY, maxY = maxY, zoom = zoom, cont = continent }
-
-  local fogBgr = "\020\015\013"       -- #0D0F14 dark fog-of-war
-  local tileBgBgr = "\029\024\022"    -- #16181D dark backing behind 5x7 terrain glyphs
-  local playerBgr = "\255\255\000"    -- #00FFFF bright cyan player marker
-  local goldBgr = "\117\232\255"      -- #FFE875 warm gold in BGR
-  local outlineBgr = "\016\012\010"   -- #0A0C10 dark outline in BGR
-
-  local buf = {}
-  local totalPixels = imgW * imgH
-  for idx = 1, totalPixels do
-    buf[idx] = fogBgr
+  if loc and loc.continent and loc.continent:lower() == cont then
+    includeCoord(loc.x, loc.y)
+  end
+  for tx, colTbl in pairs(BatUI.WorldMap.tiles[cont] or {}) do
+    local nx = tonumber(tx)
+    if nx and type(colTbl) == "table" then
+      for ty in pairs(colTbl) do
+        local ny = tonumber(ty)
+        if ny then includeCoord(nx, ny) end
+      end
+    end
+  end
+  for _, poi in pairs(BatUI.WorldMap.pois[cont] or {}) do
+    includeCoord(poi.x, poi.y)
   end
 
-  local drawTerrainGlyphs = (zoom >= 7)
-  local glyphOffX = math.floor((zoom - 5) / 2)
-  local glyphOffY = math.floor((zoom - 7) / 2)
+  if minX == math.huge then
+    return 0, 0, DEFAULT_CANVAS_TILES, DEFAULT_CANVAS_TILES
+  end
 
-  for ty = minY, maxY do
-    local colIndexY = ty - minY
-    local basePy = colIndexY * zoom
-    for tx = minX, maxX do
-      local basePx = (tx - minX) * zoom
-      if tx == px and ty == py then
-        local starGlyph = drawTerrainGlyphs and TERRAIN_GLYPHS_5X7["*"]
-        if starGlyph then
-          for dy = 0, zoom - 1 do
-            for dx = 0, zoom - 1 do
-              setPixel(buf, imgW, imgH, basePx + dx, basePy + dy, tileBgBgr)
-            end
-          end
-          for gy = 1, 7 do
-            local rStr = starGlyph[gy]
-            for gx = 1, 5 do
-              if rStr:sub(gx, gx) == "1" then
-                setPixel(buf, imgW, imgH, basePx + glyphOffX + gx - 1, basePy + glyphOffY + gy - 1, playerBgr)
-              end
-            end
-          end
-        else
-          for dy = 0, zoom - 1 do
-            for dx = 0, zoom - 1 do
-              setPixel(buf, imgW, imgH, basePx + dx, basePy + dy, playerBgr)
-            end
-          end
-        end
-      else
-        local raw = mapGrid[tx] and mapGrid[tx][ty]
-        if raw then
-          local hex = raw:sub(1, 6)
-          local ch = (#raw >= 8) and raw:sub(8, 8) or nil
-          local cBgr = hexToBgrBytes(hex)
-          local glyph = drawTerrainGlyphs and ch and TERRAIN_GLYPHS_5X7[ch]
+  local pad = 128
+  local ox = math.max(0, minX - pad)
+  local oy = math.max(0, minY - pad)
+  local w = math.min(MAX_CANVAS_TILES, math.max(DEFAULT_CANVAS_TILES, (maxX - ox) + pad))
+  local h = math.min(MAX_CANVAS_TILES, math.max(DEFAULT_CANVAS_TILES, (maxY - oy) + pad))
+  return ox, oy, w, h
+end
 
-          if glyph then
-            for dy = 0, zoom - 1 do
-              for dx = 0, zoom - 1 do
-                setPixel(buf, imgW, imgH, basePx + dx, basePy + dy, tileBgBgr)
-              end
-            end
-            for gy = 1, 7 do
-              local rStr = glyph[gy]
-              for gx = 1, 5 do
-                if rStr:sub(gx, gx) == "1" then
-                  setPixel(buf, imgW, imgH, basePx + glyphOffX + gx - 1, basePy + glyphOffY + gy - 1, cBgr)
-                end
-              end
-            end
-          else
-            for dy = 0, zoom - 1 do
-              for dx = 0, zoom - 1 do
-                setPixel(buf, imgW, imgH, basePx + dx, basePy + dy, cBgr)
-              end
-            end
+function BatUI.tileToCanvasPx(cont, tx, ty)
+  local b = BatUI.WorldMap.bounds and BatUI.WorldMap.bounds[cont]
+  local ox = b and b.ox or 0
+  local oy = b and b.oy or 0
+  return (tx - ox) * TILE_SIZE, (ty - oy) * TILE_SIZE
+end
+
+function BatUI.canvasPxToTile(cont, px, py)
+  local b = BatUI.WorldMap.bounds and BatUI.WorldMap.bounds[cont]
+  local ox = b and b.ox or 0
+  local oy = b and b.oy or 0
+  return ox + math.floor(px / TILE_SIZE), oy + math.floor(py / TILE_SIZE)
+end
+
+function BatUI.paintSingleWorldTile(cont, x, y, rawVal)
+  if not BatUI.WorldMap.viewportCreated or BatUI.WorldMap.activeCont ~= cont then return end
+  if not rawVal then return end
+
+  local b = BatUI.WorldMap.bounds and BatUI.WorldMap.bounds[cont]
+  if not b or x < b.ox or y < b.oy or x >= (b.ox + b.w) or y >= (b.oy + b.h) then
+    BatUI.loadContinentIntoViewport(cont, true)
+    return
+  end
+
+  BatUI.WorldMap.painted[cont] = BatUI.WorldMap.painted[cont] or {}
+  BatUI.WorldMap.painted[cont][x] = BatUI.WorldMap.painted[cont][x] or {}
+  if BatUI.WorldMap.painted[cont][x][y] == rawVal then return end
+
+  if not BatUI.ensureTilesetAtlas() then return end
+
+  local hex = rawVal:sub(1, 6)
+  local ch = (#rawVal >= 8) and rawVal:sub(8, 8) or " "
+  local colIdx = ATLAS_CHAR_INDEX[ch] or 0
+  local rowIdx = nearestAtlasColorRow(hex)
+  local destX, destY = BatUI.tileToCanvasPx(cont, x, y)
+
+  if paintImageViewportTile(VIEWPORT_NAME, destX, destY, BatUI.WorldMapTilesetFile, colIdx * TILE_SIZE, rowIdx * TILE_SIZE, TILE_SIZE, TILE_SIZE) then
+    BatUI.WorldMap.painted[cont][x][y] = rawVal
+  end
+end
+
+function BatUI.loadContinentIntoViewport(cont, forceRepaint)
+  cont = (cont or ""):lower()
+  if cont == "" or not BatUI.WorldMap.viewportCreated then return end
+
+  if next(BatUI.WorldMap.tiles) == nil and BatUI.loadWorldMap then
+    BatUI.loadWorldMap()
+  end
+
+  if BatUI.WorldMap.activeCont and BatUI.WorldMap.activeCont ~= cont then
+    BatUI.flushActiveViewportPng()
+  end
+
+  local mode = BatUI.WorldMap.mode or "auto"
+  local userPng = string.format("%s/%s.png", BatUI.WorldMapUserPngDir, cont)
+  local fogPng = string.format("%s/world_%s.png", BatUI.WorldMapDir, cont)
+
+  if (mode == "png" or (mode == "auto" and io.exists(userPng))) and io.exists(userPng) then
+    BatUI.WorldMap.bounds = BatUI.WorldMap.bounds or {}
+    BatUI.WorldMap.bounds[cont] = { ox = 0, oy = 0, w = MAX_CANVAS_TILES, h = MAX_CANVAS_TILES }
+    setImageViewportSource(VIEWPORT_NAME, userPng)
+    BatUI.WorldMap.activeCont = cont
+    BatUI.WorldMap.usingUserPng = true
+    BatUI.syncWorldMapMarkers(cont)
+    return
+  end
+
+  local ox, oy, maxTilesX, maxTilesY = computeContinentBounds(cont)
+  local prevB = BatUI.WorldMap.bounds and BatUI.WorldMap.bounds[cont]
+  local originChanged = (not prevB) or prevB.ox ~= ox or prevB.oy ~= oy or prevB.w ~= maxTilesX or prevB.h ~= maxTilesY
+
+  BatUI.WorldMap.bounds = BatUI.WorldMap.bounds or {}
+  BatUI.WorldMap.bounds[cont] = { ox = ox, oy = oy, w = maxTilesX, h = maxTilesY }
+  local canvasPxW = maxTilesX * TILE_SIZE
+  local canvasPxH = maxTilesY * TILE_SIZE
+
+  BatUI.WorldMap.usingUserPng = false
+  local needsFullBake = forceRepaint or originChanged or not io.exists(fogPng)
+  if not needsFullBake then
+    setImageViewportSource(VIEWPORT_NAME, fogPng, canvasPxW, canvasPxH)
+  else
+    setImageViewportSource(VIEWPORT_NAME, "", canvasPxW, canvasPxH)
+  end
+
+  BatUI.WorldMap.activeCont = cont
+  BatUI.WorldMap.painted[cont] = {}
+
+  if needsFullBake and BatUI.ensureTilesetAtlas() then
+    local mapGrid = BatUI.WorldMap.tiles[cont] or {}
+    local bakedAny = false
+    for tx, colTbl in pairs(mapGrid) do
+      local nx = tonumber(tx)
+      if nx and nx >= ox and nx < (ox + maxTilesX) and type(colTbl) == "table" then
+        local destX = (nx - ox) * TILE_SIZE
+        for ty, rawVal in pairs(colTbl) do
+          local ny = tonumber(ty)
+          if ny and ny >= oy and ny < (oy + maxTilesY) and type(rawVal) == "string" then
+            local hex = rawVal:sub(1, 6)
+            local ch = (#rawVal >= 8) and rawVal:sub(8, 8) or " "
+            local colIdx = ATLAS_CHAR_INDEX[ch] or 0
+            local rowIdx = nearestAtlasColorRow(hex)
+            paintImageViewportTile(VIEWPORT_NAME, destX, (ny - oy) * TILE_SIZE, BatUI.WorldMapTilesetFile, colIdx * TILE_SIZE, rowIdx * TILE_SIZE, TILE_SIZE, TILE_SIZE)
+            BatUI.WorldMap.painted[cont][nx] = BatUI.WorldMap.painted[cont][nx] or {}
+            BatUI.WorldMap.painted[cont][nx][ny] = rawVal
+            bakedAny = true
           end
         end
       end
     end
-  end
-
-  -- Draw gold diamond markers and optional 3x5 warm-gold labels for discovered/pinned POIs
-  local labelMode = BatUI.WorldMap.labels or "auto"
-  local showLabels = (labelMode == "on") or (labelMode == "auto" and zoom >= 8)
-
-  for _, poi in pairs(poiMap) do
-    if poi.x >= minX and poi.x <= maxX and poi.y >= minY and poi.y <= maxY then
-      local cx = (poi.x - minX) * zoom + math.floor(zoom / 2)
-      local cy = (poi.y - minY) * zoom + math.floor(zoom / 2)
-      setPixel(buf, imgW, imgH, cx, cy, goldBgr)
-      setPixel(buf, imgW, imgH, cx - 1, cy, goldBgr)
-      setPixel(buf, imgW, imgH, cx + 1, cy, goldBgr)
-      setPixel(buf, imgW, imgH, cx, cy - 1, goldBgr)
-      setPixel(buf, imgW, imgH, cx, cy + 1, goldBgr)
-
-      if showLabels and poi.name then
-        drawMicroLabel(buf, imgW, imgH, cx + 4, cy - 2, poi.name, goldBgr, outlineBgr)
-      end
+    if bakedAny then
+      BatUI.WorldMap.dirty[cont] = true
     end
   end
 
-  local bgrRows = {}
-  for y = 0, imgH - 1 do
-    local rowSlice = {}
-    local rowBase = y * imgW
-    for x = 1, imgW do
-      rowSlice[x] = buf[rowBase + x]
-    end
-    bgrRows[y + 1] = table.concat(rowSlice)
+  BatUI.syncWorldMapMarkers(cont)
+end
+
+function BatUI.syncWorldMapMarkers(cont)
+  if not BatUI.WorldMap.viewportCreated then return end
+  cont = (cont or BatUI.WorldMap.activeCont or ""):lower()
+  if cont == "" then return end
+
+  if next(BatUI.WorldMap.pois) == nil and BatUI.loadWorldMap then
+    BatUI.loadWorldMap()
   end
 
-  if BatUI.writeBmpRGB(outPath, imgW, imgH, bgrRows) then
-    BatUI.WorldMap.dirty[continent] = false
-    return outPath
+  for id in pairs(BatUI.WorldMap.renderedMarkerIds or {}) do
+    removeImageViewportMarker(VIEWPORT_NAME, id)
   end
-  return nil
+  BatUI.WorldMap.renderedMarkerIds = {}
+
+  local mode = BatUI.WorldMap.labels or "auto"
+  local showText = (mode ~= "off")
+  local half = math.floor(TILE_SIZE / 2)
+
+  for key, poi in pairs(BatUI.WorldMap.pois[cont] or {}) do
+    local id = "poi_" .. key
+    local cx, cy = BatUI.tileToCanvasPx(cont, poi.x, poi.y)
+    local label = showText and ("◆ " .. poi.name) or "◆"
+    if addImageViewportMarker(VIEWPORT_NAME, id, cx + half, cy + half, label, true) then
+      BatUI.WorldMap.renderedMarkerIds[id] = true
+    end
+  end
+  BatUI.updatePlayerMarker()
+end
+
+function BatUI.updatePlayerMarker()
+  if not BatUI.WorldMap.viewportCreated then return end
+  local loc = BatUI.State and BatUI.State.location
+  local cont = (loc and loc.continent and loc.continent:lower()) or ""
+  if cont == "" or cont ~= BatUI.WorldMap.activeCont or not loc.x or not loc.y then
+    removeImageViewportMarker(VIEWPORT_NAME, "player")
+    return
+  end
+
+  local b = BatUI.WorldMap.bounds and BatUI.WorldMap.bounds[cont]
+  if not b or loc.x < b.ox or loc.y < b.oy or loc.x >= (b.ox + b.w) or loc.y >= (b.oy + b.h) then
+    BatUI.loadContinentIntoViewport(cont, true)
+    return
+  end
+
+  local half = math.floor(TILE_SIZE / 2)
+  local cx, cy = BatUI.tileToCanvasPx(cont, loc.x, loc.y)
+  addImageViewportMarker(VIEWPORT_NAME, "player", cx + half, cy + half, "@", true)
 end
 
 function BatUI.buildWorldMapWindow()
@@ -590,11 +714,12 @@ function BatUI.buildWorldMapWindow()
 
   local savedX = BatUI.WorldMap.winX or 160
   local savedY = BatUI.WorldMap.winY or 90
+  local winW, winH = 540, 480
 
   BatUI.GUI.worldMapWin = Geyser.Container:new({
     name = "BatUI_WorldMapWindow",
     x = savedX, y = savedY,
-    width = "540px", height = "480px",
+    width = winW .. "px", height = winH .. "px",
   })
 
   BatUI.GUI.worldMapBg = Geyser.Label:new({
@@ -626,6 +751,7 @@ function BatUI.buildWorldMapWindow()
     BatUI.WorldMap.winX = newX
     BatUI.WorldMap.winY = newY
     BatUI.GUI.worldMapWin:move(newX, newY)
+    moveWindow(VIEWPORT_NAME, newX + 2, newY + 30)
   end)
   BatUI.GUI.worldMapHeader:setReleaseCallback(function()
     dragging = false
@@ -642,75 +768,31 @@ function BatUI.buildWorldMapWindow()
     BatUI.toggleWorldMap(false)
   end)
 
-  BatUI.GUI.worldMapCanvas = Geyser.Label:new({
-    name = "BatUI_WorldMapCanvas",
-    x = "2px", y = "30px",
-    width = "-4px", height = "-32px",
-  }, BatUI.GUI.worldMapWin)
-  BatUI.GUI.worldMapCanvas:setStyleSheet("background-color: #0d0f14; color: #88c0d0; font-size: 10pt;")
-  BatUI.GUI.worldMapCanvas:echo("<center>Walk on the overworld to explore, or drop continent PNGs into BatMUD_UI_data/maps/</center>")
+  createImageViewport(VIEWPORT_NAME, savedX + 2, savedY + 30, winW - 4, winH - 32)
+  BatUI.WorldMap.viewportCreated = true
 
-  -- Hover over canvas to inspect coordinates and nearby discovered/pinned POIs
-  BatUI.GUI.worldMapCanvas:setMoveCallback(function(event)
-    local vb = BatUI.WorldMap.viewBounds
-    if not vb or not event then return end
-    local cw = BatUI.GUI.worldMapCanvas:get_width()
-    local ch = BatUI.GUI.worldMapCanvas:get_height()
-    if cw <= 0 or ch <= 0 then return end
+  setImageViewportClickCallback(VIEWPORT_NAME, function(markerId, mapX, mapY, button)
+    local cont = BatUI.WorldMap.activeCont or "laenor"
+    local tx, ty = BatUI.canvasPxToTile(cont, mapX, mapY)
+    local infoText
 
-    local tilesW = vb.maxX - vb.minX + 1
-    local tilesH = vb.maxY - vb.minY + 1
-    local tx = vb.minX + math.floor((event.x / cw) * tilesW)
-    local ty = vb.minY + math.floor((event.y / ch) * tilesH)
-
-    local bestPoi, bestDist = nil, 999
-    for _, poi in pairs(BatUI.WorldMap.pois[vb.cont] or {}) do
-      local d = math.max(math.abs(poi.x - tx), math.abs(poi.y - ty))
-      if d <= 2 and d < bestDist then
-        bestPoi = poi
-        bestDist = d
+    if markerId and markerId:sub(1, 4) == "poi_" then
+      local key = markerId:sub(5)
+      local poi = BatUI.WorldMap.pois[cont] and BatUI.WorldMap.pois[cont][key]
+      if poi then
+        infoText = string.format("<span style='color:#ebcb8b'>%s (%d, %d)</span>", poi.name, poi.x, poi.y)
       end
     end
 
-    local newHover
-    if bestPoi then
-      newHover = string.format("<span style='color:#ebcb8b'>%s (%d, %d)</span>", bestPoi.name, bestPoi.x, bestPoi.y)
-    else
-      newHover = string.format("<span style='color:#88c0d0'>Cursor: (%d, %d)</span>", tx, ty)
+    if not infoText then
+      infoText = string.format("<span style='color:#88c0d0'>Clicked (%s): (%d, %d)</span>", tostring(button), tx, ty)
     end
-    if BatUI.WorldMap.hoverText ~= newHover then
-      BatUI.WorldMap.hoverText = newHover
-      BatUI.updateWorldMapHeader()
-    end
+    BatUI.WorldMap.hoverText = infoText
+    BatUI.updateWorldMapHeader()
   end)
 
-  -- Microsecond-accurate os.clock() notch guard for smooth, bounce-free wheel zoom (1x-10x)
-  if BatUI.GUI.worldMapCanvas.setWheelCallback then
-    local lastStepClock = 0
-    BatUI.GUI.worldMapCanvas:setWheelCallback(function(event)
-      local delta = (type(event) == "table" and event.angleDeltaY) or 0
-      if delta == 0 then return end
-      local now = os.clock()
-      if (now - lastStepClock) < 0.08 then return end
-      lastStepClock = now
-
-      local dir = (delta > 0) and 1 or -1
-      local minZ = BatUI.worldmapMinZoom or 1
-      local maxZ = BatUI.worldmapMaxZoom or 10
-      local curZ = BatUI.WorldMap.zoom or 3
-      local nextZ = math.max(minZ, math.min(maxZ, curZ + dir))
-      if nextZ ~= curZ then
-        BatUI.WorldMap.zoom = nextZ
-        local loc = BatUI.State and BatUI.State.location
-        if loc and loc.continent then
-          BatUI.WorldMap.dirty[loc.continent:lower()] = true
-        end
-        BatUI.refreshWorldMap(true)
-      end
-    end)
-  end
-
   BatUI.GUI.worldMapWin:hide()
+  hideWindow(VIEWPORT_NAME)
   BatUI.WorldMap.visible = false
 end
 
@@ -723,8 +805,8 @@ function BatUI.updateWorldMapHeader()
   local rightInfo = BatUI.WorldMap.hoverText or string.format("Labels: %s | Harvest: %s", BatUI.WorldMap.labels or "auto", BatUI.WorldMap.harvest and "ON" or "OFF")
 
   BatUI.GUI.worldMapHeader:echo(string.format(
-    "<b>%s</b> %s &nbsp;|&nbsp; Zoom: %dx &nbsp;|&nbsp; %s",
-    contLabel, coordsStr, BatUI.WorldMap.zoom or 3, rightInfo
+    "<b>%s</b> %s &nbsp;|&nbsp; Drag to pan, wheel to zoom &nbsp;|&nbsp; %s",
+    contLabel, coordsStr, rightInfo
   ))
 end
 
@@ -734,39 +816,22 @@ function BatUI.refreshWorldMap(forceRebuild)
 
   local loc = BatUI.State and BatUI.State.location
   local cont = (loc and loc.continent and loc.continent:lower()) or "laenor"
-  local contLabel = cont:gsub("^%l", string.upper)
-  local mode = BatUI.WorldMap.mode or "auto"
-  local userPng = string.format("%s/%s.png", BatUI.WorldMapUserPngDir, cont)
-  local hasUserPng = io.exists(userPng)
 
-  if (mode == "png" or (mode == "auto" and hasUserPng)) and hasUserPng then
-    BatUI.GUI.worldMapCanvas:echo("")
-    BatUI.GUI.worldMapCanvas:setStyleSheet(string.format(
-      "background-color: #0d0f14; border-image: url(%s) 0 0 0 0 stretch stretch;",
-      userPng:gsub("\\", "/")
-    ))
-    return
-  end
-
-  local curZoom = BatUI.WorldMap.zoom or 3
-  local fogBmp = string.format("%s/world_%s.bmp", BatUI.WorldMapDir, cont)
-  if forceRebuild or BatUI.WorldMap.dirty[cont] or BatUI.WorldMap.lastRenderedZoom ~= curZoom or not io.exists(fogBmp) then
-    BatUI.renderContinentMap(cont)
-    BatUI.WorldMap.lastRenderedZoom = curZoom
-  end
-
-  if io.exists(fogBmp) then
-    BatUI.GUI.worldMapCanvas:echo("")
-    BatUI.GUI.worldMapCanvas:setStyleSheet(string.format(
-      "background-color: #0d0f14; border-image: url(%s) 0 0 0 0 stretch stretch;",
-      fogBmp:gsub("\\", "/")
-    ))
+  if BatUI.WorldMap.activeCont ~= cont or forceRebuild then
+    BatUI.loadContinentIntoViewport(cont, forceRebuild)
   else
-    BatUI.GUI.worldMapCanvas:setStyleSheet("background-color: #0d0f14; color: #88c0d0; font-size: 10pt;")
-    BatUI.GUI.worldMapCanvas:echo(string.format(
-      "<center>No explored tiles for <b>%s</b> yet.<br>Step outside to begin fog-of-war harvesting.</center>",
-      contLabel
-    ))
+    BatUI.syncWorldMapMarkers(cont)
+  end
+
+  if loc and loc.x and loc.y and loc.continent and loc.continent:lower() == cont then
+    local lastCam = BatUI.WorldMap.lastCentered
+    local moved = (not lastCam) or lastCam.cont ~= cont or lastCam.x ~= loc.x or lastCam.y ~= loc.y
+    if forceRebuild or moved then
+      local half = math.floor(TILE_SIZE / 2)
+      local cx, cy = BatUI.tileToCanvasPx(cont, loc.x, loc.y)
+      centerImageViewport(VIEWPORT_NAME, cx + half, cy + half, forceRebuild and (BatUI.WorldMap.zoom or 3) or nil)
+      BatUI.WorldMap.lastCentered = { cont = cont, x = loc.x, y = loc.y }
+    end
   end
 end
 
@@ -789,8 +854,11 @@ function BatUI.toggleWorldMap(showState)
 
   if BatUI.WorldMap.visible then
     BatUI.GUI.worldMapWin:show()
+    showWindow(VIEWPORT_NAME)
     BatUI.refreshWorldMap(true)
   else
+    BatUI.flushActiveViewportPng()
+    hideWindow(VIEWPORT_NAME)
     BatUI.GUI.worldMapWin:hide()
   end
 end

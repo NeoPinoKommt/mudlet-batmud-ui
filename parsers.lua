@@ -479,7 +479,7 @@ BatUI.Handlers = {
         if BatUI.specMapHarvestTimerId then
           killTimer(BatUI.specMapHarvestTimerId)
         end
-        BatUI.specMapHarvestTimerId = tempTimer(0.02, function()
+        BatUI.specMapHarvestTimerId = tempTimer(0.15, function()
           BatUI.specMapHarvestTimerId = nil
           if BatUI.WorldMap.pendingSpecMap and BatUI.harvestSpecMap then
             local pending = BatUI.WorldMap.pendingSpecMap
