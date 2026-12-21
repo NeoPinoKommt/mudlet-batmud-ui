@@ -17,7 +17,7 @@ BatUI.WorldMapDir = getMudletHomeDir() .. "/BatMUD_UI_data"
 BatUI.WorldMapTilesFile = BatUI.WorldMapDir .. "/world_tiles.lua"
 BatUI.WorldMapPoisFile = BatUI.WorldMapDir .. "/world_pois.lua"
 BatUI.WorldMapUserPngDir = BatUI.WorldMapDir .. "/maps"
-BatUI.WorldMapTilesetFile = BatUI.WorldMapDir .. "/world_tileset.png"
+BatUI.WorldMapTilesetFile = BatUI.WorldMapDir .. "/wosetImageViewportClickCallbackrld_tileset.png"
 
 local VIEWPORT_NAME = "BatUI_WorldMapViewport"
 local TILE_SIZE = 8
@@ -771,11 +771,38 @@ function BatUI.buildWorldMapWindow()
   createImageViewport(VIEWPORT_NAME, savedX + 2, savedY + 30, winW - 4, winH - 32)
   BatUI.WorldMap.viewportCreated = true
 
+  local lastClickTime = 0
+  local lastClickTx, lastClickTy = nil, nil
+
   setImageViewportClickCallback(VIEWPORT_NAME, function(markerId, mapX, mapY, button)
     local cont = BatUI.WorldMap.activeCont or "laenor"
     local tx, ty = BatUI.canvasPxToTile(cont, mapX, mapY)
-    local infoText
+    local now = os.clock()
 
+    if button == "left" and lastClickTx == tx and lastClickTy == ty and (now - lastClickTime) <= 0.40 then
+      lastClickTime = 0
+      lastClickTx, lastClickTy = nil, nil
+
+      local key = string.format("%d,%d", tx, ty)
+      local existing = BatUI.WorldMap.pois[cont] and BatUI.WorldMap.pois[cont][key]
+      if existing and existing.manual then
+        BatUI.removeWorldPoi(cont, tx, ty)
+        BatUI.WorldMap.hoverText = string.format("<span style='color:#ebcb8b'>Removed pin at (%d, %d)</span>", tx, ty)
+      else
+        local pinName = string.format("Pin (%d, %d)", tx, ty)
+        BatUI.addWorldPoi(cont, tx, ty, pinName, true)
+        BatUI.WorldMap.hoverText = string.format("<span style='color:#a3be8c'>Pinned (%d, %d)</span>", tx, ty)
+      end
+      BatUI.updateWorldMapHeader()
+      return
+    end
+
+    if button == "left" then
+      lastClickTime = now
+      lastClickTx, lastClickTy = tx, ty
+    end
+
+    local infoText
     if markerId and markerId:sub(1, 4) == "poi_" then
       local key = markerId:sub(5)
       local poi = BatUI.WorldMap.pois[cont] and BatUI.WorldMap.pois[cont][key]
