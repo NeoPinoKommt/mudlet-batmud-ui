@@ -60,8 +60,9 @@ saveLabelCanvas(name, filePath)
 4. Multi-Continent Flow (worldlet.lua / worldmap.lua)
 
 1. Startup / Continent Switch: When BatMUD background protocol reports a continent change (e.g., laenor, lucentium, desolathya), flushActiveCanvasPng() saves the previous continent's dirty canvas if needed, then loadContinentIntoCanvas() loads either a user-supplied <continent>.png, a cached fog-of-war world_<continent>.png, or bakes explored tiles from world_tiles.lua using the generated 8×8 glyph atlas (world_tileset.png).
-2. Live Harvesting & Camera Follow: Movement packets paint newly discovered tiles live via blitLabelTile(), update the @ player marker, and re-center the camera via setLabelCanvasView().
-3. Interactive Pan, Zoom & Pins: Left-dragging pans the camera smoothly; mouse-wheel scrolling zooms between 0.5x and 16x (toggling POI text labels automatically in auto mode); double-clicking places or removes manual ◆ Pin (x, y) markers converted via getLabelCanvasCoord().
+2. **Live Harvesting & Camera Follow:** Movement packets paint newly discovered tiles live via `blitLabelTile()`, update the zoom-scaled `*` player marker, and re-center the camera via `setLabelCanvasView()`.
+3. **Interactive Pan, Zoom & Pins:** Left-dragging pans the camera smoothly; mouse-wheel scrolling zooms between `0.12x` (full-continent overview) and `16x` (keeping POI labels visible across the full zoom range in `auto` mode); double-clicking places or removes manual `◆ Pin (x, y)` markers converted via `getLabelCanvasCoord()`.
+4. **POI Label Border & Right-Overflow Design:** Marker visibility is gated strictly by the `◆` anchor's pixel position (`lx >= 5`, `ly >= 9`, `lx <= cw - 8`, `ly <= ch - 12`) so Geyser `move()` never receives negative offsets (which wrap labels to the opposite border). Once a `◆` anchor is inside the canvas, its full place name is intentionally allowed to extend past the right edge of the compact `worldmap` window rather than truncating names because the names dont bother in mud setting where there is mostly allready read text underneath.
 
 5. Implementation Roadmap
 
