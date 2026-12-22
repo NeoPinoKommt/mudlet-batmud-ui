@@ -695,13 +695,31 @@ function BatUI.loadContinentIntoCanvas(cont, forceRepaint)
   BatUI.syncWorldMapMarkers(cont)
 end
 
-local function applyCanvasView(cx, cy, zoom)
+local function applyCanvasView(cx, cy, zoom, immediate)
   BatUI.WorldMap.camX = cx
   BatUI.WorldMap.camY = cy
   BatUI.WorldMap.zoom = zoom or BatUI.WorldMap.zoom or 3
-  setLabelCanvasView(CANVAS_NAME, BatUI.WorldMap.camX, BatUI.WorldMap.camY, BatUI.WorldMap.zoom)
-  if BatUI.syncWorldMapMarkers and BatUI.WorldMap.activeCont then
-    BatUI.syncWorldMapMarkers(BatUI.WorldMap.activeCont)
+  if immediate then
+    if BatUI.WorldMap.viewTimerId then
+      killTimer(BatUI.WorldMap.viewTimerId)
+      BatUI.WorldMap.viewTimerId = nil
+    end
+    setLabelCanvasView(CANVAS_NAME, BatUI.WorldMap.camX, BatUI.WorldMap.camY, BatUI.WorldMap.zoom)
+    if BatUI.syncWorldMapMarkers and BatUI.WorldMap.activeCont then
+      BatUI.syncWorldMapMarkers(BatUI.WorldMap.activeCont)
+    end
+    return
+  end
+  if not BatUI.WorldMap.viewTimerId then
+    BatUI.WorldMap.viewTimerId = tempTimer(0.016, function()
+      BatUI.WorldMap.viewTimerId = nil
+      if BatUI.WorldMap.visible and BatUI.WorldMap.camX and BatUI.WorldMap.camY then
+        setLabelCanvasView(CANVAS_NAME, BatUI.WorldMap.camX, BatUI.WorldMap.camY, BatUI.WorldMap.zoom)
+        if BatUI.syncWorldMapMarkers and BatUI.WorldMap.activeCont then
+          BatUI.syncWorldMapMarkers(BatUI.WorldMap.activeCont)
+        end
+      end
+    end)
   end
 end
 
@@ -726,21 +744,20 @@ function BatUI.syncWorldMapMarkers(cont)
   end
 
   BatUI.WorldMap.markerLabels = BatUI.WorldMap.markerLabels or {}
-  for _, lbl in pairs(BatUI.WorldMap.markerLabels) do
-    lbl:hide()
-  end
+  local activeIds = {}
 
   local canvas = BatUI.GUI.worldMapCanvas
   local cw, ch = canvas.get_width(), canvas.get_height()
   local mode = BatUI.WorldMap.labels or "auto"
-  local showText = (mode == "on") or (mode == "auto" and (BatUI.WorldMap.zoom or 3) >= 2.0)
+  local showText = (mode == "on") or (mode == "auto" and (BatUI.WorldMap.zoom or 3) >= 0.12)
   local half = math.floor(TILE_SIZE / 2)
 
   for key, poi in pairs(BatUI.WorldMap.pois[cont] or {}) do
     local id = "poi_" .. key
     local cx, cy = BatUI.tileToCanvasPx(cont, poi.x, poi.y)
-    local lx, ly = canvasToLabelPx(cx + half, cy + half)
-    if lx and ly and lx >= -40 and ly >= -20 and lx <= cw + 40 and ly <= ch + 20 then
+    local lx, ly = canvasToLabelPx(cx + half, cy + half)	
+    if lx and ly and lx >= 5 and ly >= 9 and lx <= cw - 12 and ly <= ch - 10 then
+      activeIds[id] = true
       local lbl = BatUI.WorldMap.markerLabels[id]
       if not lbl then
         lbl = Geyser.Label:new({
@@ -767,10 +784,30 @@ function BatUI.syncWorldMapMarkers(cont)
         BatUI.WorldMap.markerLabels[id] = lbl
       end
       lbl.poiData = { x = poi.x, y = poi.y, name = poi.name, manual = poi.manual, cont = cont }
-      local text = showText and ("◆ " .. poi.name) or "◆"
-      lbl:echo(text)
-      lbl:move(math.floor(lx - 5), math.floor(ly - 9))
-      lbl:show()
+      local drawX = math.floor(lx - 5)
+      local drawY = math.floor(ly - 9)
+      local availW = math.min(160, math.max(14, cw - drawX))
+      if lbl.lastWidth ~= availW then
+        lbl:resize(availW .. "px", "18px")
+        lbl.lastWidth = availW
+      end
+      local text = (showText and availW >= 28) and ("◆ " .. poi.name) or "◆"
+      if lbl.lastEchoText ~= text then
+        lbl:echo(text)
+        lbl.lastEchoText = text
+      end
+      lbl:move(drawX, drawY)
+      if not lbl.isVisible then
+        lbl:show()
+        lbl.isVisible = true
+      end
+    end
+  end
+
+  for id, lbl in pairs(BatUI.WorldMap.markerLabels) do
+    if id ~= "player" and not activeIds[id] and lbl.isVisible then
+      lbl:hide()
+      lbl.isVisible = false
     end
   end
 
@@ -801,14 +838,15 @@ function BatUI.updatePlayerMarker()
   local cx, cy = BatUI.tileToCanvasPx(cont, loc.x, loc.y)
   local lx, ly = canvasToLabelPx(cx + half, cy + half)
 
-  if not lx or not ly or lx < -10 or ly < -10 or lx > cw + 10 or ly > ch + 10 then
-    if playerLbl then playerLbl:hide() end
-    return
-  end
-
   local z = BatUI.WorldMap.zoom or 3
   local pxSize = math.max(12, math.min(64, math.floor(TILE_SIZE * z * 1.15)))
   local box = pxSize + 10
+  local halfBox = math.floor(box / 2)
+
+  if not lx or not ly or lx < halfBox or ly < halfBox or lx > cw - halfBox or ly > ch - halfBox then
+    if playerLbl then playerLbl:hide() end
+    return
+  end
 
   if not playerLbl then
     playerLbl = Geyser.Label:new({
@@ -982,7 +1020,7 @@ function BatUI.buildWorldMapWindow()
     if delta > 0 then
       z = math.min(16, z * 1.25)
     elseif delta < 0 then
-      z = math.max(0.5, z / 1.25)
+      z = math.max(0.12, z / 1.25)
     end
     local cx = BatUI.WorldMap.camX or 0
     local cy = BatUI.WorldMap.camY or 0
@@ -1030,17 +1068,17 @@ function BatUI.refreshWorldMap(forceRebuild)
   if loc and not loc.indoors and loc.x and loc.y and BatUI.getActiveMapKey() == cont then
     local lastCam = BatUI.WorldMap.lastCentered
     local moved = (not lastCam) or lastCam.cont ~= cont or lastCam.x ~= loc.x or lastCam.y ~= loc.y
-    if forceRebuild or moved then
+    if forceRebuild or moved or not BatUI.WorldMap.camX or BatUI.WorldMap.camX == 0 then
       local half = math.floor(TILE_SIZE / 2)
       local cx, cy = BatUI.tileToCanvasPx(cont, loc.x, loc.y)
-      applyCanvasView(cx + half, cy + half, forceRebuild and (BatUI.WorldMap.zoom or 3) or BatUI.WorldMap.zoom)
+      applyCanvasView(cx + half, cy + half, BatUI.WorldMap.zoom or 3, true)
       BatUI.WorldMap.lastCentered = { cont = cont, x = loc.x, y = loc.y }
     end
-  elseif forceRebuild and not BatUI.WorldMap.camX then
+  elseif forceRebuild or not BatUI.WorldMap.camX or BatUI.WorldMap.camX == 0 then
     local b = BatUI.WorldMap.bounds and BatUI.WorldMap.bounds[cont]
     local cx = b and ((b.w * TILE_SIZE) / 2) or 2048
     local cy = b and ((b.h * TILE_SIZE) / 2) or 2048
-    applyCanvasView(cx, cy, BatUI.WorldMap.zoom or 3)
+    applyCanvasView(cx, cy, BatUI.WorldMap.zoom or 3, true)
   end
 end
 
