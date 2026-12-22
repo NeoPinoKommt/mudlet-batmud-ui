@@ -16,9 +16,9 @@ A native Mudlet Geyser UI package for [BatMUD](https://bat.org) powered by BatMU
 Requires a Mudlet build with custom escape delimiters (PR #13345) and `TLabel` in-RAM pixel canvas support (PR #13427):
 
 - **Pre-built PR Test Builds** (available at the bottom of the [Mudlet PR #13427 page](https://github.com/Mudlet/Mudlet/pull/13427) under **Checks / Artifacts**, or in Mudlet 5.2.0+ once merged):
-  - [Download for Windows](https://make.mudlet.org/snapshots/05849c/Mudlet-5.1.0-testing-pr13427-5d7316e-windows-64.zip)
-  - [Download for macOS](https://make.mudlet.org/snapshots/90230e/Mudlet-5.1.0-testing-pr13427-5d7316e-arm64.dmg)
-  - [Download for Linux](https://make.mudlet.org/snapshots/3eab76/Mudlet-5.1.0-testing-pr13427-5d7316e-linux-x64.AppImage.tar)
+  - [Download for Windows](https://make.mudlet.org/snapshots/d82880/Mudlet-5.1.0-testing-pr13427-6588554-windows-64.zip)
+  - [Download for macOS](https://make.mudlet.org/snapshots/2d71fd/Mudlet-5.1.0-testing-pr13427-6588554-arm64.dmg)
+  - [Download for Linux](https://make.mudlet.org/snapshots/2770ad/Mudlet-5.1.0-testing-pr13427-6588554-linux-x64.AppImage.tar)
 - Test builds run side-by-side without overwriting your stable Mudlet installation.
 
 
