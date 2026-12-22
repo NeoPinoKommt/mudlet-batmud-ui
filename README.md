@@ -13,7 +13,9 @@ A native Mudlet Geyser UI package for [BatMUD](https://bat.org) powered by BatMU
 
 ### Requirements
 
-Requires **Mudlet 5.1.0+** (or a **Mudlet Public Test Build** from **2026-12-20 / commit `ce9189f` or newer**, which includes `setCustomEscapeDelimiters()` support merged in [Mudlet PR #13345](https://github.com)):
+### Requirements
+
+Requires a Mudlet build with `setCustomEscapeDelimiters()` (PR #13345) and `TLabel` in-RAM canvas support (`setLabelCanvas`, `blitLabelTile`, `setLabelCanvasView`, `getLabelCanvasCoord`, `saveLabelCanvas` — PR #13427). Test builds can be downloaded from the GitHub Actions **Checks → Artifacts** tab of Mudlet PR #13427 (or once merged, any Mudlet Public Test Build / Mudlet 5.2.0+).
 
 * **Download the latest Public Test Build** for Windows, macOS, or Linux from **[Mudlet Public Test Builds](https://mudlet.org)** (or browse daily builds at **[Mudlet Snapshots](https://make.mudlet.org/snapshots/)**).
 * Public Test Builds install and run side-by-side without overwriting your stable Mudlet installation.
@@ -51,15 +53,15 @@ Normally, Mudlet's generic 2D mapper requires manual prompt detection (`find pro
 - **Live Location & Exp Readout:** The sidebar header bar displays your active continent and `(X, Y)` coordinates on the overworld, your current area and room name indoors, and your unspent experience pool.
 
 ## Overworld Continent Map Viewer (`worldmap`)
-`BatMUD_UI` includes a toggleable floating overworld continent map window (`worldmap`) designed for both exploration gameplay and low-resource performance:
 
-- **Draggable & Mouse-Wheel Zoomable Window (`worldmap`):** Hidden by default so city merchants, crafters, and low-end machines spend zero rendering cycles. When open, drag the title bar to position it anywhere on screen, scroll the mouse wheel over the map (or use `worldmap zoom <1-10>`) to zoom in/out, and click **`[X]`** or type `worldmap` again to hide it.
-- **Fast Fog-of-War `.bmp` Engine & Terrain Glyphs:** Passively records your visible overworld terrain tiles (`#RRGGBB` colors and ASCII symbols) while filtering out wandering animals and aggro mobs, and renders a player-centered `.bmp` map per continent (`laenor`, `rothikgen`, `ocean`, etc.) in pure Lua—complete with a centered cyan `*` player marker, daylight-locked colors, and crisp 5×7 terrain letters (`f`, `^`, `~`, `r`, `y`, `#`) at zoom levels `7x`–`10x`.
-- **21×13 `map` Command Harvesting:** Typing `map` on the overworld arms a one-shot, zero-idle-overhead capture of BatMUD's 21×13 glance map to harvest 273 mob-free tiles at once.
-- **Auto-Discovered Locations, Hover Tooltips & Custom Pins:** Automatically marks discovered towns, dungeons, and cities with gold diamond markers (`world_pois.lua`), displays coordinates and place names when hovering the mouse over the map, and renders warm-gold labels at close zoom levels (`8x`–`10x`, or toggled via `worldmap labels`). You can also drop custom markers anywhere with `worldmap pin <name>` and remove them with `worldmap unpin`.
-- **Optional User-Supplied Continent PNGs:** Prefer a pre-rendered full continent map without fog of war? Drop your own PNG files (such as `laenor.png`) into `<Mudlet Profile Folder>/BatMUD_UI_data/maps/` and `BatMUD_UI` will automatically display them in `auto` mode (or force them with `worldmap mode png`). Passive terrain harvesting continues in the background by default so your fog-of-war progress is preserved if you later remove your custom PNGs—or you can disable harvesting completely with `worldmap harvest off` for zero background processing.
-- **Update-Safe Storage:** All explored terrain data (`world_tiles.lua`), saved locations (`world_pois.lua`), generated fog-of-war `.bmp` files, and custom `maps/` images are stored in `<Mudlet Profile Folder>/BatMUD_UI_data/` outside the `BatMUD_UI/` package folder, so updating `BatMUD_UI.mpackage` or upgrading Mudlet builds never erases your map progress.
+BatMUD_UI includes a toggleable floating continent map window (`worldmap`) powered by Mudlet's native `TLabel` in-RAM pixel canvas for instant panning, zooming, and low-resource performance:
 
+- **Drag-Pannable & Wheel-Zoomable Window (`worldmap`):** Hidden by default so merchants, crafters, and low-end machines spend zero rendering cycles. When open, drag the title bar to move the window, left-drag the map canvas to pan freely, scroll the mouse wheel (or run `worldmap zoom <0.5-16>`) to zoom smoothly between `0.5x` and `16x`, and click **[X]** or type `worldmap` again to close it.
+- **In-RAM Canvas Engine & Crisp 8×8 Terrain Glyphs:** Passively records explored overworld terrain tiles (`#RRGGBB` colors and ASCII symbols) while filtering out wandering animals and aggro mobs, blitting 8×8 terrain glyphs directly onto an in-RAM `QImage` canvas per continent (`laenor`, `lucentium`, `desolathya`, `ocean`, etc.) with nearest-neighbor scaling, a red `@` player marker, and zero disk writes during travel or zoom.
+- **21×13 `map` Command Harvesting:** Typing `map` on the overworld arms a one-shot capture of BatMUD's 21×13 glance grid to harvest 273 mob-free tiles at once.
+- **Auto-Discovered POIs, Click Inspection & Double-Click Pins:** Automatically marks discovered towns, dungeons, and cities with gold diamond badges (`world_pois.lua`), displays coordinates and place names in the header bar when clicked, and toggles warm-gold POI labels automatically at close zoom levels (or manually via `worldmap labels <auto|on|off>`). Double-click any empty tile to drop a custom `◆ Pin (x, y)` marker, double-click an existing manual pin to remove it, or use `worldmap pin <name>` and `worldmap unpin` at your current coordinates.
+- **Optional User-Supplied Continent PNGs:** Drop your own PNG files (such as `laenor.png`) into `<Mudlet Profile Folder>/BatMUD_UI_data/maps/` to display them automatically in `auto` mode (or force them with `worldmap mode png`). Passive terrain harvesting continues in the background by default so your fog-of-war progress stays intact—or disable harvesting completely with `worldmap harvest off`.
+- **Update-Safe Storage:** All explored tile data (`world_tiles.lua`), saved locations (`world_pois.lua`), cached fog-of-war canvas images (`world_<continent>.png`), and custom `maps/` PNGs live in `<Mudlet Profile Folder>/BatMUD_UI_data/` outside the `BatMUD_UI/` package folder, so updating `BatMUD_UI.mpackage` or upgrading Mudlet builds never erases your map progress.
 
 ## Commands
 
