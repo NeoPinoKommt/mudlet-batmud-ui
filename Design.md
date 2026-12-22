@@ -1,83 +1,72 @@
 Worldmap Architecture & Design Decisions
 
-Status: Work in Progress (Active Development on Mudlet feat/image-viewport)
-Related Branch: NeoPinoKommt/Mudlet (feat/image-viewport)
+Status: Implemented & Upstream PR Submitted (Mudlet/Mudlet#13427)
+Related Branch: NeoPinoKommt/Mudlet (feat/label-canvas)
 
 1. Problem Statement & Motivation
 
-The current Lua-only worldmap implementation in mudlet-batmud-ui renders the map by regenerating and assigning a background image one view at a time whenever the player moves or changes zoom levels.
-This approach introduces two major bottlenecks:
-• Full-Image Regeneration on Zoom/Pan: Every mouse-wheel zoom step rebuilds the entire map image from scratch in Lua using harvested BatMUD wilderness data, causing noticeable frame drops and sluggish gameplay.
-• Lack of Hardware-Accelerated Viewport Controls: Mudlet's standard label background images do not natively support smooth panning, cursor-anchored zooming, or independent overlay layers.
-To eliminate this lag and make the worldmap feel instantaneous, rendering and viewport manipulation are being moved into Mudlet's C++ layer using Qt6, while keeping BatMUD-specific game logic in Lua.
+The original Lua-only worldmap implementation in mudlet-batmud-ui rendered the overworld map by regenerating and assigning a full background image one view at a time whenever the player moved or changed zoom levels. That approach introduced two major bottlenecks:
+• Full-Image Regeneration on Zoom/Pan: Every mouse-wheel zoom step rebuilt the entire map image from scratch in Lua using harvested BatMUD wilderness data, causing noticeable frame drops and sluggish gameplay.
+• Lack of Native Viewport Controls: Standard label background images did not natively support sub-rectangle panning, nearest-neighbor zooming, or fast incremental tile updates without disk round-trips.
+To eliminate this lag while keeping Mudlet's UI architecture cohesive, rendering and camera viewport scaling were moved into Mudlet's existing TLabel widget in C++ (PR #13427), while keeping all BatMUD-specific game logic, Geyser window management, and marker overlays in Lua.
 
 2. Core Architectural Decisions
 
 
-A. Separation of Concerns (Generic C++ Viewport vs. BatMUD Lua Logic)
+A. Extending TLabel Instead of Introducing a Separate Widget
 
-Rather than hardcoding BatMUD map rules into Mudlet, the C++ addition is designed as a general-purpose, game-agnostic TImageViewport widget:
-• Mudlet C++ (feat/image-viewport): Handles Qt6 QGraphicsView / QGraphicsScene rendering, mouse-wheel zooming, drag panning, in-RAM pixel/tile painting, and scene-anchored marker overlays.
-• mudlet-batmud-ui Lua: Handles BatMUD background protocol parsing (continent names such as laenor + (x, y) coordinates), tileset glyph mapping, continent switching, and JSON serialization.
-• Zero Overhead When Unused: Because the widget is only instantiated when a script explicitly calls createImageViewport(), Mudlet profiles that do not use it incur zero memory or CPU cost, and no extra dependencies are introduced beyond Qt6 (already bundled with Mudlet).
+Following upstream Mudlet maintainer review feedback on an early TImageViewport (QGraphicsView/QGraphicsScene) prototype, the C++ implementation was redesigned directly onto TLabel:
+• Why TLabel Won Over a Custom Widget:
+	• Zero Duplicate Infrastructure: TLabel already integrates with TWindowRegistry, TMainConsole, TNullConsoleFrontend (headless testing), Geyser containers, stylesheets, z-order stacking, and screen-reader accessibility.
+	• Native Mouse & Wheel Callbacks: Geyser.Label already provides setClickCallback, setMoveCallback, setReleaseCallback, and setWheelCallback—allowing Lua to drive smooth drag-panning, mouse-wheel zooming, and double-click pin placement without bespoke C++ event plumbing.
+	• Child Geyser.Label Marker Overlays: Instead of a custom scene-graph marker layer in C++, POI pins (◆ Name) and the player indicator (@) are standard child Geyser.Label widgets positioned over the canvas using getLabelCanvasCoord / camera projection, supporting rich HTML styling and independent click callbacks.
+	• Zero Overhead When Unused: Profiles that do not call setLabelCanvas() keep mCanvasImage null (0 bytes allocated) and follow TLabel's standard paint path.
 
-B. Qt6 QGraphicsView + QGraphicsScene Rendering Pipeline
+B. In-RAM QImage Canvas & Crisp Nearest-Neighbor Viewport Rendering
 
-The viewport is built on Qt6's scene graph (QGraphicsView + QGraphicsScene):
-• Smooth Panning & Cursor-Anchored Zooming: Uses QGraphicsView::ScrollHandDrag and QGraphicsView::AnchorUnderMouse so zooming scales directly toward the player's mouse cursor with minimal C++ boilerplate.
-• Crisp Pixel Rendering: Uses nearest-neighbor scaling (Qt::FastTransformation) so zoomed-in wilderness glyphs stay sharp rather than blurry.
-• Scene-Pinned Markers: Markers live as separate QGraphicsItem layers inside the same scene coordinate space as the map image. When zooming or panning, Qt automatically transforms the base map and markers together without recalculating coordinates in Lua or C++.
+• Mutable In-RAM QImage: setLabelCanvas() allocates a transparent QImage (Format_ARGB32_Premultiplied) in RAM (or loads an existing PNG into RAM).
+• Sub-Rectangle Camera Viewport: setLabelCanvasView(name, centerX, centerY, zoom) stores the active camera center and zoom multiplier, painting only the visible source rectangle inside TLabel::paintEvent() (contentsRect()) with nearest-neighbor scaling (SmoothPixmapTransform disabled) so 8×8 wilderness glyphs stay sharp at any zoom level.
+• Rate-Limited Tileset Caching: Host::blitLabelTile() caches up to 16 loaded tileset QImages in RAM per profile (checking file modification timestamps at most once every 2 seconds) and blits individual tile rectangles via QPainter::CompositionMode_Source—eliminating per-frame disk I/O during movement and zoom.
 
-C. In-RAM Fog-of-War Tile Baking (PNG Format)
+C. Copyright-Safe Fog-of-War & Deferred Persistence
 
-• Why PNG: PNG provides lossless compression (preserving exact pixel colors for terrain glyphs without JPEG artifacts), fast native QImage read/write support in Qt6, and compatibility with user-supplied map images.
-• Copyright-Safe Fog-of-War Model: mudlet-batmud-ui does not distribute copyrighted game maps. Players can either supply their own continent PNGs or start with a blank black canvas in RAM where explored terrain glyphs are baked directly onto the map as they travel.
-• Zero Runtime Disk I/O: The base map lives as a mutable QImage in RAM alongside a cached terrain tileset QImage. Stepping onto a new wilderness tile paints only that tile's rectangle onto the in-RAM QImage and updates the dirty region on screen—never touching the disk during normal movement.
+• No Bundled Game Maps: mudlet-batmud-ui does not distribute copyrighted BatMUD world maps. Players can drop custom continent PNGs into <profile>/BatMUD_UI_data/maps/<continent>.png or start with a blank canvas in RAM where explored 8×8 terrain glyphs are baked live as they travel.
+• Deferred Disk Flushes: During active travel and zooming, all tile blits (blitLabelTile) and POI edits happen strictly in RAM. The canvas PNG (saveLabelCanvas) and Lua data tables (world_tiles.lua, world_pois.lua) are flushed to disk on a debounced timer, when closing the map window, or on profile exit.
 
-D. RAM-First JSON Marker Storage
+3. Mudlet C++ & Geyser Lua API Surface (PR #13427)
 
-• Why Separate JSON Instead of PNG Metadata: Embedding markers inside PNG metadata chunks would require re-compressing and rewriting the entire image file whenever a marker is added or moved.
-• Lifecycle:
-	1. Startup / Continent Switch: Lua reads the active continent's marker JSON file once into a Lua table in RAM and populates the viewport markers.
-	2. Active Gameplay: All marker additions, edits, and queries happen purely in RAM.
-	3. Explicit Save: Both the modified map QImage (.png) and marker table (.json) are flushed to disk only when the worldmap closes, Mudlet exits (sysExitEvent), or the player explicitly runs mapsave / map save.
+Mudlet exposes 5 general-purpose global functions (with matching Geyser.Label methods and script editor autocompletion in src/lua-function-list.json):
 
-3. Proposed Mudlet C++ Lua API Surface
+Global Function (Geyser.Label Method)	Purpose
+setLabelCanvas(name, width, height)
+setLabelCanvas(name, imagePath)
+(or label:setLabelCanvas(...))
+	Allocates a transparent in-RAM pixel canvas or loads an existing image into RAM, clearing any prior SVG, movie, or raster layer while keeping overlay text.
+blitLabelTile(name, destX, destY, tilesetPath, srcX, srcY, w, h)
+(or label:blitLabelTile(...))
+	Blits a tile rectangle from a RAM-cached tileset directly onto the label's canvas without per-frame disk I/O.
+setLabelCanvasView(name, centerX, centerY[, zoom])
+(or label:setLabelCanvasView(...))
+	Sets the camera center and zoom multiplier for nearest-neighbor sub-rectangle rendering.
+getLabelCanvasCoord(name, labelX, labelY)
+(or label:getLabelCanvasCoord(...))
+	Converts widget-local label coordinates (accounting for stylesheet borders/padding and active camera pan/zoom) into canvas pixel coordinates.
+saveLabelCanvas(name, filePath)
+(or label:saveLabelCanvas(...))
+	Exports the label's current in-RAM canvas to disk as a PNG image.
 
-To keep the Mudlet integration clean, expressive, and reusable by any Mudlet package author, the C++ layer exposes a minimal set of functions registered via TMainConsole and TLuaInterpreter:
+3. Mudlet C++ & Geyser Lua API Surface (PR #13427)Export to Sheets
 
-Function	Purpose
-createImageViewport(name, x, y, width, height)
-	Creates a zoomable, pannable TImageViewport widget in the main console.
-setImageViewportSource(name, imagePath)
-	Loads a continent PNG into RAM (or initializes a blank black canvas if none exists).
-paintImageViewportTile(name, destX, destY, tilesetPath, srcX, srcY, w, h)
-	Bakes a terrain glyph from a RAM-cached tileset directly onto the active map QImage without disk writes.
-addImageViewportMarker(name, markerId, x, y, iconOrText)
-	Places a marker item at exact map pixel coordinates (x, y) on an overlay layer above the terrain.
-removeImageViewportMarker(name, markerId)
-	Removes a marker item from the scene by ID.
-centerImageViewport(name, x, y, [zoom])
-	Centers the viewport camera on the player's current coordinates (and optional zoom level).
-setImageViewportClickCallback(name, funcName)
-	Registers a Lua callback receiving (markerId, mapX, mapY, button) on mouse click.
-saveImageViewport(name, filePath)
-	Flushes the in-RAM map QImage to disk as a PNG when explicitly requested.
+4. Multi-Continent Flow (worldlet.lua / worldmap.lua)
 
-3. Proposed Mudlet C++ Lua API SurfaceExport to Sheets
-(Standard Mudlet window functions such as moveWindow, resizeWindow, showWindow, and hideWindow integrate via TMainConsole.)
-
-4. Multi-Continent Flow (BatMUD Integration)
-
-BatMUD's background data reports player location prefixed by continent name (e.g., laenor followed by coordinates):
-1. When background data reports a continent change, Lua saves the current continent's in-RAM state (if dirty) and switches active context.
-2. Lua calls setImageViewportSource("worldmap", "<profile>/maps/<continent>.png") and loads <continent>_markers.json into RAM.
-3. Subsequent movement packets call paintImageViewportTile and centerImageViewport using that continent's coordinate grid.
+1. Startup / Continent Switch: When BatMUD background protocol reports a continent change (e.g., laenor, lucentium, desolathya), flushActiveCanvasPng() saves the previous continent's dirty canvas if needed, then loadContinentIntoCanvas() loads either a user-supplied <continent>.png, a cached fog-of-war world_<continent>.png, or bakes explored tiles from world_tiles.lua using the generated 8×8 glyph atlas (world_tileset.png).
+2. Live Harvesting & Camera Follow: Movement packets paint newly discovered tiles live via blitLabelTile(), update the @ player marker, and re-center the camera via setLabelCanvasView().
+3. Interactive Pan, Zoom & Pins: Left-dragging pans the camera smoothly; mouse-wheel scrolling zooms between 0.5x and 16x (toggling POI text labels automatically in auto mode); double-clicking places or removes manual ◆ Pin (x, y) markers converted via getLabelCanvasCoord().
 
 5. Implementation Roadmap
 
-• [x] Research & Prototyping: Benchmarked Lua background-image approach; evaluated Qt6 QGraphicsView vs. custom QWidget painting and verified TMainConsole widget registration in Mudlet.
-• [x] Phase 1 — Mudlet C++ Widget (feat/image-viewport): Implement TImageViewport (QGraphicsView + QGraphicsScene) with mouse-wheel zoom, drag pan, and TMainConsole lifecycle management.
-• [x] Phase 2 — In-RAM Painting & Markers: Add QImage tile blitting with tileset caching, saveImageViewport PNG export, marker overlay items, and click callbacks in TLuaInterpreter.
-• [x] Phase 3 — mudlet-batmud-ui Integration: Replace the slow Lua map renderer with TImageViewport calls, wire up laenor and multi-continent switching, and implement RAM-cached JSON marker persistence on mapsave / exit.
-• [ ] Phase 4 — Documentation & Upstream PR: Document the new ImageViewport Lua functions for the Mudlet Wiki and submit the PR upstream to Mudlet.
+• [x] Research & Prototyping: Benchmarked Lua background-image regeneration vs. native Qt6 rendering; evaluated TImageViewport (QGraphicsView) and pivoted to extending TLabel directly per upstream maintainer feedback.
+• [x] Phase 1 — Mudlet C++ TLabel Canvas (feat/label-canvas): Implemented mCanvasImage, blitTile, setCanvasView, canvasCoordFromLabelPos, and saveCanvas on TLabel with TMainConsole, TNullConsoleFrontend, and Host tileset caching.
+• [x] Phase 2 — Lua API, Geyser Wrappers & Tests: Registered the 5 global Lua functions (safe against lua_error() longjmp leaks), added Geyser.Label wrappers, script editor autocomplete entries, C++ pixel-grab functional tests (LabelCanvasTest), and Busted specs (GeyserLabel_spec.lua).
+• [x] Phase 3 — mudlet-batmud-ui Integration: Migrated worldmap.lua onto Geyser.Label canvas rendering with multi-continent switching, drag-pan, wheel-zoom, debounced PNG caching, and double-click POI pins.
+• [x] Phase 4 — Documentation & Upstream PR: Posted MediaWiki API documentation and submitted upstream PR Mudlet/Mudlet#13427.
