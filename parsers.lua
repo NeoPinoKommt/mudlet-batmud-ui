@@ -472,8 +472,9 @@ BatUI.Handlers = {
   -- 10: Channel & special stream routing (body already has C++ #RRGGBB tags for hecho)
   ["10"] = function(arg, body)
     if arg == "spec_map" or arg == "map" then
+      local displayBody = body:gsub("Loc:%s+", "")
       BatUI.GUI.mapWin:clear()
-      BatUI.GUI.mapWin:hecho(body)
+      BatUI.GUI.mapWin:hecho(displayBody)
       if BatUI.WorldMap then
         BatUI.WorldMap.pendingSpecMap = body
         if BatUI.specMapHarvestTimerId then
@@ -491,6 +492,7 @@ BatUI.Handlers = {
           end
         end)
       end
+      return
     elseif arg == "spec_prompt" then
       return
     elseif arg == "spec_battle" or arg == "spec_skill" or arg == "spec_spell" then
@@ -499,23 +501,6 @@ BatUI.Handlers = {
       emitHechoWithLinks(BatUI.GUI.chatWin, body)
     else
       emitHechoWithLinks(nil, body)
-    end
-  end,
-
-  -- 11: Clear active window
-  ["11"] = function(arg)
-    if arg == "map" or arg == "spec_map" then
-      BatUI.GUI.mapWin:clear()
-    end
-  end,
-
-  -- 30: External web hyperlink (<url>|<label>)
-  ["30"] = function(arg, body)
-    local url = (arg and arg ~= "") and arg or body
-    local label = (body and body ~= "") and body or url
-    if url and url:match("^https?://") and label and label ~= "" then
-      BatUI.State.pendingWebLinks = BatUI.State.pendingWebLinks or {}
-      table.insert(BatUI.State.pendingWebLinks, { url = url, label = label })
     end
   end,
 
@@ -618,11 +603,15 @@ BatUI.Handlers = {
       loc.y = tonumber(y)
       loc.z = tonumber(z)
       loc.exits = {}
+      local contKey = continent:lower()
+      loc.lastOverworldMapKey = contKey
+      loc.lastOverworldX = loc.x
+      loc.lastOverworldY = loc.y
       if BatUI.recordTravelCoord then
-        BatUI.recordTravelCoord(continent, loc.x, loc.y)
+        BatUI.recordTravelCoord(contKey, loc.x, loc.y)
       end
       if BatUI.WorldMap then
-        BatUI.WorldMap.dirty[continent:lower()] = true
+        BatUI.WorldMap.dirty[contKey] = true
       end
       if BatUI.WorldMap and BatUI.WorldMap.pendingSpecMap and BatUI.harvestSpecMap then
         local pending = BatUI.WorldMap.pendingSpecMap
