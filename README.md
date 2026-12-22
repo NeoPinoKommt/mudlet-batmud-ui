@@ -13,12 +13,13 @@ A native Mudlet Geyser UI package for [BatMUD](https://bat.org) powered by BatMU
 
 ### Requirements
 
-### Requirements
+Requires a Mudlet build with `setCustomEscapeDelimiters()` (PR #13345) and `TLabel` in-RAM canvas support (`setLabelCanvas`, `blitLabelTile`, `setLabelCanvasView`, `getLabelCanvasCoord`, `saveLabelCanvas` — PR #13427):
 
-Requires a Mudlet build with `setCustomEscapeDelimiters()` (PR #13345) and `TLabel` in-RAM canvas support (`setLabelCanvas`, `blitLabelTile`, `setLabelCanvasView`, `getLabelCanvasCoord`, `saveLabelCanvas` — PR #13427). Test builds can be downloaded from the GitHub Actions **Checks → Artifacts** tab of Mudlet PR #13427 (or once merged, any Mudlet Public Test Build / Mudlet 5.2.0+).
-
-* **Download the latest Public Test Build** for Windows, macOS, or Linux from **[Mudlet Public Test Builds](https://mudlet.org)** (or browse daily builds at **[Mudlet Snapshots](https://make.mudlet.org/snapshots/)**).
-* Public Test Builds install and run side-by-side without overwriting your stable Mudlet installation.
+- **Pre-built PR Test Builds** (or any Mudlet Public Test Build / Mudlet 5.2.0+ once PR #13427 is merged):
+  - [Download for Windows]((https://make.mudlet.org/snapshots/3eab76/Mudlet-5.1.0-testing-pr13427-5d7316e-linux-x64.AppImage.tar))
+  - [Download for macOS](https://make.mudlet.org/snapshots/90230e/Mudlet-5.1.0-testing-pr13427-5d7316e-arm64.dmg)
+  - [Download for Linux](https://make.mudlet.org/snapshots/05849c/Mudlet-5.1.0-testing-pr13427-5d7316e-windows-64.zip)
+- Test builds run side-by-side without overwriting your stable Mudlet installation.
 
 ## Installation
 1. Download and launch one of the Mudlet test builds above.
