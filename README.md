@@ -8,7 +8,7 @@ A native Mudlet Geyser UI package for [BatMUD](https://bat.org) powered by BatMU
 - **Live Prot & Buff Timers:** Self-updating `MM:SS` countdown badges for active spells and effects (such as `greater darkness`), plus `[PROT DOWN]` alerts.
 - **Side-by-Side City & Wilderness Map:** Cleanly aligned ASCII map and room description with dynamic font scaling.
 - **Zero-Setup Indoor 2D Auto-Mapper (`Alt+M`):** Automatically maps dungeons, towns, and indoor buildings in Mudlet's built-in 2D Mapper (`Alt+M`) as you walk—no `start mapping`, `find prompt`, or regex triggers required.
-- **Toggleable Overworld Continent Map (`worldmap`):** Floating continent map with live fog-of-war exploration that reveals terrain as you walk or sail, smooth drag-panning, mouse-wheel zoom, auto-discovered towns/dungeons, custom map pins, and optional full-continent PNG support.
+- **Toggleable Overworld Continent Map (`worldmap`):** Floating continent map with live fog-of-war exploration, dual-layer `TLabel` rendering (`500+` markers at 60 FPS), color-coded labels (cyan for mapped `Alt+M` indoor areas—left double-click to jump straight to the entry/gatehouse room; gold for overworld regions/custom pins), right double-click marker removal, and optional full-continent PNG support.
 - **Dedicated Channel & Combat Consoles:** Separates chat channels (`chan_*`) and battle spam (`spec_battle`) from the main window while suppressing prompt spam.
 
 ### Requirements
@@ -92,3 +92,11 @@ BatMUD_UI includes a floating continent map (`worldmap`) designed for effortless
 ## License & Disclosure
 - Released under the **MIT License**.
 - Built with assistance from Google Gemini and tested live on BatMUD.
+
+## Worldmap Architecture, 2D Mapper Integration & Performance Notes
+
+* **Dual-Layer Canvas Rendering (`TLabel`):** The overworld map uses two synced `TLabel` pixel canvases (`BatUI_WorldMapCanvas` for terrain tiles and `BatUI_WM_PoiCanvas` for transparent `8×8` gold `◆` POI sprites) driven by `setLabelCanvasView` at 60 FPS (`16 ms` frame coalescing).
+* **Constant-Cost Marker Scaling (`500+` POIs):** All discovered and manual `◆` markers are baked onto the single transparent `BatUI_WM_PoiCanvas` overlay, while place names are rendered by a reusable pool of `25` `Geyser.Label` widgets (`BatUI_WM_Pool_1..25`) sorted by distance from the camera center—keeping `8pt` text crisp at any zoom level without creating hundreds of child Qt widgets.
+* **2D Mapper Integration & Color-Coded Markers:** Locations with mapped indoor rooms in Mudlet's 2D Mapper (`Alt+M`) display their text labels in **cyan**, while overworld-only regions and custom pins remain **gold**. Left double-clicking a cyan marker opens the 2D Mapper directly at that location's entry or gatehouse room (`roomId` linked automatically when stepping indoors; note that BatMUD cities use `REALM_MAP` for city streets, so only their gatehouse/entrance room appears in `Alt+M`).
+* **Mouse Panning & Marker Removal:** Drag with either the **left** or **right** mouse button to pan (`> 3 px` drag threshold prevents accidental clicks). Left double-clicking an empty wilderness tile drops a personal `◆ Pin (x, y)` marker, and **right double-clicking** any marker removes it from `world_pois.lua` without affecting your saved `Alt+M` 2D Mapper rooms (revisiting the location re-links its 2D map automatically).
+* **Initial Warm-up Behavior:** On the very first zoom-out on a continent, you may notice a brief one-time micro-stutter while Mudlet allocates the `25` pooled `QLabel` widgets and builds the C++ quarter-scale mipmap cache (`mCanvasQuarterCache` for `zoom < 0.5`). Once warmed up, subsequent panning and zooming reuse those cached buffers with zero per-frame allocations.

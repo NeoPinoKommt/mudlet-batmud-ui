@@ -768,14 +768,10 @@ BatUI.Handlers = {
       return
     end
 
-    -- Auto-record entrance POI at our exact last overworld (X, Y) tile when stepping inside
+    local wasIndoors = loc.indoors
+    local poiCont = loc.continent
     local poiX = loc.lastOverworldX or loc.x
     local poiY = loc.lastOverworldY or loc.y
-    if not loc.indoors and loc.continent and poiX and poiY and areaName ~= "ROOM_UNKNOWN" then
-      if BatUI.addWorldPoi then
-        BatUI.addWorldPoi(loc.continent, poiX, poiY, areaName, false)
-      end
-    end
 
     local roomHash = parts[3]
     local moveDir = parts[4]
@@ -789,6 +785,15 @@ BatUI.Handlers = {
 
     if roomHash and roomHash ~= "" then
       updateIndoorMapper(areaName, roomHash, moveDir, roomTitle, exitsCsv)
+    end
+
+    -- Auto-record entrance POI at our exact last overworld (X, Y) tile with its indoor entry roomId
+    if poiCont and poiX and poiY and areaName ~= "ROOM_UNKNOWN" then
+      if not wasIndoors and BatUI.addWorldPoi then
+        BatUI.addWorldPoi(poiCont, poiX, poiY, areaName, false, loc.lastRoomId)
+      elseif BatUI.linkWorldPoiRoom and loc.lastRoomId then
+        BatUI.linkWorldPoiRoom(poiCont, poiX, poiY, areaName, loc.lastRoomId)
+      end
     end
     loc.exits = {}
   end,

@@ -370,7 +370,7 @@ function BatUI.markWorldMapDirty(cont)
   end)
 end
 
-function BatUI.addWorldPoi(continent, x, y, name, isManual)
+function BatUI.addWorldPoi(continent, x, y, name, isManual, roomId)
   if not continent or not x or not y or not name or name == "" then return end
   local cont = continent:lower()
   BatUI.WorldMap.pois[cont] = BatUI.WorldMap.pois[cont] or {}
@@ -381,6 +381,11 @@ function BatUI.addWorldPoi(continent, x, y, name, isManual)
       if existingPoi.name:lower() == cleanName:lower() then
         local dist = math.max(math.abs(existingPoi.x - x), math.abs(existingPoi.y - y))
         if dist <= 15 then
+          if roomId and existingPoi.roomId ~= roomId then
+            existingPoi.roomId = roomId
+            BatUI.markWorldMapDirty(cont)
+            BatUI.saveWorldMap()
+          end
           return
         end
       end
@@ -390,13 +395,34 @@ function BatUI.addWorldPoi(continent, x, y, name, isManual)
   local key = string.format("%d,%d", x, y)
   local existing = BatUI.WorldMap.pois[cont][key]
   if existing and existing.manual and not isManual then return end
-  if not existing or existing.name ~= cleanName or existing.manual ~= (isManual == true) then
-    BatUI.WorldMap.pois[cont][key] = { x = x, y = y, name = cleanName, manual = (isManual == true) }
+  if not existing or existing.name ~= cleanName or existing.manual ~= (isManual == true) or (roomId and existing.roomId ~= roomId) then
+    local savedRoomId = roomId or (existing and existing.roomId) or nil
+    BatUI.WorldMap.pois[cont][key] = { x = x, y = y, name = cleanName, manual = (isManual == true), roomId = savedRoomId }
     BatUI.markWorldMapDirty(cont)
     BatUI.saveWorldMap()
     if BatUI.WorldMap.canvasCreated and BatUI.WorldMap.activeCont == cont then
       BatUI.rebakePoiOverlay(cont)
       if BatUI.WorldMap.visible and BatUI.syncWorldMapMarkers then BatUI.syncWorldMapMarkers(cont) end
+    end
+  end
+end
+
+function BatUI.linkWorldPoiRoom(continent, x, y, name, roomId)
+  if not continent or not x or not y or not name or not roomId then return end
+  local cont = continent:lower()
+  local cleanName = name:lower()
+  for _, existingPoi in pairs(BatUI.WorldMap.pois[cont] or {}) do
+    if existingPoi.name:lower() == cleanName then
+      local dist = math.max(math.abs(existingPoi.x - x), math.abs(existingPoi.y - y))
+      if dist <= 15 and (not existingPoi.roomId or not (roomExists and roomExists(existingPoi.roomId))) then
+        existingPoi.roomId = roomId
+        BatUI.markWorldMapDirty(cont)
+        BatUI.saveWorldMap()
+        if BatUI.WorldMap.visible and BatUI.WorldMap.activeCont == cont and BatUI.syncWorldMapMarkers then
+          BatUI.syncWorldMapMarkers(cont)
+        end
+        return
+      end
     end
   end
 end
@@ -789,6 +815,48 @@ local function canvasToLabelPx(cx, cy)
   return lx, ly
 end
 
+local function findMappedAreaRoom(poiOrName)
+  local poiName = type(poiOrName) == "table" and poiOrName.name or poiOrName
+  local savedRoom = type(poiOrName) == "table" and poiOrName.roomId or nil
+  if savedRoom and roomExists and roomExists(savedRoom) then
+    return nil, savedRoom
+  end
+  if not poiName or poiName == "" or not getAreaTable or not getAreaRooms then return nil, nil end
+  local areas = getAreaTable()
+  local areaId = areas and areas[poiName]
+  if not areaId then
+    local target = poiName:lower()
+    for name, id in pairs(areas or {}) do
+      if name:lower() == target then
+        areaId = id
+        break
+      end
+    end
+  end
+  if not areaId then return nil, nil end
+  local rooms = getAreaRooms(areaId)
+  if type(rooms) == "table" then
+    local firstRoom = nil
+    for _, rid in pairs(rooms) do
+      if type(rid) == "number" then
+        if not firstRoom or rid < firstRoom then
+          firstRoom = rid
+        end
+        if getRoomName then
+          local rname = (getRoomName(rid) or ""):lower()
+          if rname:find("gate", 1, true) or rname:find("entrance", 1, true) then
+            return areaId, rid
+          end
+        end
+      end
+    end
+    if firstRoom then
+      return areaId, firstRoom
+    end
+  end
+  return nil, nil
+end
+
 function BatUI.syncWorldMapMarkers(cont)
   if not BatUI.WorldMap.canvasCreated or not BatUI.GUI.worldMapCanvas then return end
   cont = (cont or BatUI.WorldMap.activeCont or ""):lower()
@@ -831,23 +899,51 @@ function BatUI.syncWorldMapMarkers(cont)
         x = 0, y = 0, width = "160px", height = "18px",
       }, BatUI.GUI.worldMapPoiCanvas)
       lbl:setStyleSheet("background-color: transparent; color: #ebcb8b; font-size: 8pt; font-weight: bold;")
-      lbl.lastClick = 0
-      lbl:setClickCallback(function()
+      lbl.lastLeftClick = 0
+      lbl.lastRightClick = 0
+      lbl:setClickCallback(function(event)
         local p = lbl.poiData
         if not p then return end
+        local btn = (event and event.button) or "LeftButton"
         local now = os.clock()
-        if (now - lbl.lastClick) <= 0.40 and p.manual then
-          lbl.lastClick = 0
-          BatUI.removeWorldPoi(p.cont, p.x, p.y)
-          BatUI.WorldMap.hoverText = string.format("<span style='color:#ebcb8b'>Removed pin at (%d, %d)</span>", p.x, p.y)
+        if btn == "RightButton" then
+          if (now - lbl.lastRightClick) <= 0.40 then
+            lbl.lastRightClick = 0
+            BatUI.removeWorldPoi(p.cont, p.x, p.y)
+            BatUI.WorldMap.hoverText = string.format("<span style='color:#ebcb8b'>Removed marker: %s (%d, %d)</span>", p.name, p.x, p.y)
+            BatUI.updateWorldMapHeader()
+            return
+          end
+          lbl.lastRightClick = now
+          BatUI.WorldMap.hoverText = string.format("<span style='color:#ebcb8b'>%s (%d, %d) — Right double-click to remove</span>", p.name, p.x, p.y)
           BatUI.updateWorldMapHeader()
           return
         end
-        lbl.lastClick = now
-        BatUI.WorldMap.hoverText = string.format("<span style='color:#ebcb8b'>%s (%d, %d)</span>", p.name, p.x, p.y)
+        local _, roomId = findMappedAreaRoom(p)
+        if (now - lbl.lastLeftClick) <= 0.40 and roomId then
+          lbl.lastLeftClick = 0
+          if openMapWidget then openMapWidget() end
+          if centerview then centerview(roomId) end
+          BatUI.WorldMap.hoverText = string.format("<span style='color:#88c0d0'>Opened 2D Map: %s</span>", p.name)
+          BatUI.updateWorldMapHeader()
+          return
+        end
+        lbl.lastLeftClick = now
+        if roomId then
+          BatUI.WorldMap.hoverText = string.format("<span style='color:#88c0d0'>%s (%d, %d) [2D Map — Left double-click to open]</span>", p.name, p.x, p.y)
+        else
+          BatUI.WorldMap.hoverText = string.format("<span style='color:#ebcb8b'>%s (%d, %d)</span>", p.name, p.x, p.y)
+        end
         BatUI.updateWorldMapHeader()
       end)
       BatUI.WorldMap.poiPool[i] = lbl
+    end
+    local _, mappedRoomId = findMappedAreaRoom(poi)
+    local isMapped = mappedRoomId ~= nil
+    if lbl.lastMapped ~= isMapped then
+      local col = isMapped and "#88c0d0" or "#ebcb8b"
+      lbl:setStyleSheet("background-color: transparent; color: " .. col .. "; font-size: 8pt; font-weight: bold;")
+      lbl.lastMapped = isMapped
     end
     lbl.poiData = { x = poi.x, y = poi.y, name = poi.name, manual = poi.manual, cont = cont }
     if lbl.lastEchoText ~= poi.name then
@@ -1004,12 +1100,14 @@ function BatUI.buildWorldMapWindow()
   local panMoved = false
   local panStartX, panStartY = 0, 0
   local panCamX, panCamY = 0, 0
-  local lastClickTime = 0
-  local lastClickTx, lastClickTy = nil, nil
+  local panButton = nil
+  local lastLeftTime, lastLeftTx, lastLeftTy = 0, nil, nil
+  local lastRightTime, lastRightTx, lastRightTy = 0, nil, nil
 
   BatUI.GUI.worldMapPoiCanvas:setClickCallback(function(event)
-    if event.button == "LeftButton" then
+    if event.button == "LeftButton" or event.button == "RightButton" then
       panning = true
+      panButton = event.button
       panMoved = false
       panStartX = event.x
       panStartY = event.y
@@ -1033,8 +1131,9 @@ function BatUI.buildWorldMapWindow()
 
   BatUI.GUI.worldMapPoiCanvas:setReleaseCallback(function(event)
     local wasPan = panMoved
-    if event.button == "LeftButton" then
+    if event.button == panButton then
       panning = false
+      panButton = nil
       panMoved = false
     end
     if wasPan then return end
@@ -1044,34 +1143,59 @@ function BatUI.buildWorldMapWindow()
     if not mapX or not mapY then return end
     local tx, ty = BatUI.canvasPxToTile(cont, mapX, mapY)
     local now = os.clock()
+    local key = string.format("%d,%d", tx, ty)
+    local existing = BatUI.WorldMap.pois[cont] and BatUI.WorldMap.pois[cont][key]
 
-    if event.button == "LeftButton" and lastClickTx == tx and lastClickTy == ty and (now - lastClickTime) <= 0.40 then
-      lastClickTime = 0
-      lastClickTx, lastClickTy = nil, nil
-
-      local key = string.format("%d,%d", tx, ty)
-      local existing = BatUI.WorldMap.pois[cont] and BatUI.WorldMap.pois[cont][key]
-      if existing and existing.manual then
-        BatUI.removeWorldPoi(cont, tx, ty)
-        BatUI.WorldMap.hoverText = string.format("<span style='color:#ebcb8b'>Removed pin at (%d, %d)</span>", tx, ty)
+    if event.button == "RightButton" then
+      if lastRightTx == tx and lastRightTy == ty and (now - lastRightTime) <= 0.40 then
+        lastRightTime, lastRightTx, lastRightTy = 0, nil, nil
+        if existing then
+          BatUI.removeWorldPoi(cont, tx, ty)
+          BatUI.WorldMap.hoverText = string.format("<span style='color:#ebcb8b'>Removed marker: %s (%d, %d)</span>", existing.name, tx, ty)
+          BatUI.updateWorldMapHeader()
+        end
+        return
+      end
+      lastRightTime, lastRightTx, lastRightTy = now, tx, ty
+      if existing then
+        BatUI.WorldMap.hoverText = string.format("<span style='color:#ebcb8b'>%s (%d, %d) — Right double-click to remove</span>", existing.name, existing.x, existing.y)
       else
-        local pinName = string.format("Pin (%d, %d)", tx, ty)
-        BatUI.addWorldPoi(cont, tx, ty, pinName, true)
-        BatUI.WorldMap.hoverText = string.format("<span style='color:#a3be8c'>Pinned (%d, %d)</span>", tx, ty)
+        BatUI.WorldMap.hoverText = string.format("<span style='color:#88c0d0'>Tile (%d, %d)</span>", tx, ty)
       end
       BatUI.updateWorldMapHeader()
       return
     end
 
     if event.button == "LeftButton" then
-      lastClickTime = now
-      lastClickTx, lastClickTy = tx, ty
+      if lastLeftTx == tx and lastLeftTy == ty and (now - lastLeftTime) <= 0.40 then
+        lastLeftTime, lastLeftTx, lastLeftTy = 0, nil, nil
+        if existing then
+          local _, roomId = findMappedAreaRoom(existing)
+          if roomId then
+            if openMapWidget then openMapWidget() end
+            if centerview then centerview(roomId) end
+            BatUI.WorldMap.hoverText = string.format("<span style='color:#88c0d0'>Opened 2D Map: %s</span>", existing.name)
+          else
+            BatUI.WorldMap.hoverText = string.format("<span style='color:#ebcb8b'>%s (%d, %d) has no 2D indoor map</span>", existing.name, tx, ty)
+          end
+        else
+          local pinName = string.format("Pin (%d, %d)", tx, ty)
+          BatUI.addWorldPoi(cont, tx, ty, pinName, true)
+          BatUI.WorldMap.hoverText = string.format("<span style='color:#a3be8c'>Pinned (%d, %d)</span>", tx, ty)
+        end
+        BatUI.updateWorldMapHeader()
+        return
+      end
+      lastLeftTime, lastLeftTx, lastLeftTy = now, tx, ty
     end
 
-    local key = string.format("%d,%d", tx, ty)
-    local poi = BatUI.WorldMap.pois[cont] and BatUI.WorldMap.pois[cont][key]
-    if poi then
-      BatUI.WorldMap.hoverText = string.format("<span style='color:#ebcb8b'>%s (%d, %d)</span>", poi.name, poi.x, poi.y)
+    if existing then
+      local _, roomId = findMappedAreaRoom(existing)
+      if roomId then
+        BatUI.WorldMap.hoverText = string.format("<span style='color:#88c0d0'>%s (%d, %d) [2D Map — Left double-click to open]</span>", existing.name, existing.x, existing.y)
+      else
+        BatUI.WorldMap.hoverText = string.format("<span style='color:#ebcb8b'>%s (%d, %d)</span>", existing.name, existing.x, existing.y)
+      end
     else
       BatUI.WorldMap.hoverText = string.format("<span style='color:#88c0d0'>Clicked (%s): (%d, %d)</span>", tostring(event.button), tx, ty)
     end
@@ -1120,59 +1244,28 @@ function BatUI.refreshWorldMap(forceRebuild)
   if not BatUI.WorldMap.visible or not BatUI.GUI.worldMapWin then return end
   BatUI.updateWorldMapHeader()
 
-  local loc = BatUI.State and BatUI.State.location
   local cont = BatUI.getActiveMapKey()
-
   if BatUI.WorldMap.activeCont ~= cont or forceRebuild then
     BatUI.loadContinentIntoCanvas(cont, forceRebuild)
   else
     BatUI.syncWorldMapMarkers(cont)
   end
 
-  if loc and not loc.indoors and loc.x and loc.y and BatUI.getActiveMapKey() == cont then
+  local ax, ay = BatUI.getActiveCoords()
+  if ax and ay then
     local lastCam = BatUI.WorldMap.lastCentered
-    local moved = (not lastCam) or lastCam.cont ~= cont or lastCam.x ~= loc.x or lastCam.y ~= loc.y
+    local moved = (not lastCam) or lastCam.cont ~= cont or lastCam.x ~= ax or lastCam.y ~= ay
     if forceRebuild or moved or not BatUI.WorldMap.camX or BatUI.WorldMap.camX == 0 then
       local half = math.floor(TILE_SIZE / 2)
-      local cx, cy = BatUI.tileToCanvasPx(cont, loc.x, loc.y)
+      local cx, cy = BatUI.tileToCanvasPx(cont, ax, ay)
       applyCanvasView(cx + half, cy + half, BatUI.WorldMap.zoom or 3, true)
-      BatUI.WorldMap.lastCentered = { cont = cont, x = loc.x, y = loc.y }
+      BatUI.WorldMap.lastCentered = { cont = cont, x = ax, y = ay }
     end
   elseif forceRebuild or not BatUI.WorldMap.camX or BatUI.WorldMap.camX == 0 then
     local b = BatUI.WorldMap.bounds and BatUI.WorldMap.bounds[cont]
     local cx = b and ((b.w * TILE_SIZE) / 2) or 2048
     local cy = b and ((b.h * TILE_SIZE) / 2) or 2048
     applyCanvasView(cx, cy, BatUI.WorldMap.zoom or 3, true)
-  end
-end
-
-function BatUI.refreshWorldMap(forceRebuild)
-  if not BatUI.WorldMap.visible or not BatUI.GUI.worldMapWin then return end
-  BatUI.updateWorldMapHeader()
-
-  local loc = BatUI.State and BatUI.State.location
-  local cont = (loc and loc.continent and loc.continent:lower()) or "laenor"
-
-  if BatUI.WorldMap.activeCont ~= cont or forceRebuild then
-    BatUI.loadContinentIntoCanvas(cont, forceRebuild)
-  else
-    BatUI.syncWorldMapMarkers(cont)
-  end
-
-  if loc and loc.x and loc.y and loc.continent and loc.continent:lower() == cont then
-    local lastCam = BatUI.WorldMap.lastCentered
-    local moved = (not lastCam) or lastCam.cont ~= cont or lastCam.x ~= loc.x or lastCam.y ~= loc.y
-    if forceRebuild or moved then
-      local half = math.floor(TILE_SIZE / 2)
-      local cx, cy = BatUI.tileToCanvasPx(cont, loc.x, loc.y)
-      applyCanvasView(cx + half, cy + half, forceRebuild and (BatUI.WorldMap.zoom or 3) or BatUI.WorldMap.zoom)
-      BatUI.WorldMap.lastCentered = { cont = cont, x = loc.x, y = loc.y }
-    end
-  elseif forceRebuild and not BatUI.WorldMap.camX then
-    local b = BatUI.WorldMap.bounds and BatUI.WorldMap.bounds[cont]
-    local cx = b and ((b.w * TILE_SIZE) / 2) or 2048
-    local cy = b and ((b.h * TILE_SIZE) / 2) or 2048
-    applyCanvasView(cx, cy, BatUI.WorldMap.zoom or 3)
   end
 end
 
@@ -1196,6 +1289,11 @@ function BatUI.toggleWorldMap(showState)
   if BatUI.WorldMap.visible then
     BatUI.GUI.worldMapWin:show()
     BatUI.refreshWorldMap(true)
+    tempTimer(0.02, function()
+      if BatUI.WorldMap.visible and BatUI.GUI.worldMapWin then
+        BatUI.refreshWorldMap(true)
+      end
+    end)
   else
     BatUI.flushActiveCanvasPng()
     BatUI.GUI.worldMapWin:hide()
