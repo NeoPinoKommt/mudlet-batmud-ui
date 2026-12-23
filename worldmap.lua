@@ -920,11 +920,15 @@ function BatUI.syncWorldMapMarkers(cont)
           return
         end
         local _, roomId = findMappedAreaRoom(p)
-        if (now - lbl.lastLeftClick) <= 0.40 and roomId then
+        if (now - lbl.lastLeftClick) <= 0.40 then
           lbl.lastLeftClick = 0
-          if openMapWidget then openMapWidget() end
-          if centerview then centerview(roomId) end
-          BatUI.WorldMap.hoverText = string.format("<span style='color:#88c0d0'>Opened 2D Map: %s</span>", p.name)
+          if roomId then
+            if openMapWidget then openMapWidget() end
+            if centerview then centerview(roomId) end
+            BatUI.WorldMap.hoverText = string.format("<span style='color:#88c0d0'>Opened 2D Map: %s</span>", p.name)
+          else
+            BatUI.WorldMap.hoverText = string.format("<span style='color:#ebcb8b'>%s (%d, %d) has no 2D indoor map</span>", p.name, p.x, p.y)
+          end
           BatUI.updateWorldMapHeader()
           return
         end
@@ -1152,15 +1156,19 @@ function BatUI.buildWorldMapWindow()
         if existing then
           BatUI.removeWorldPoi(cont, tx, ty)
           BatUI.WorldMap.hoverText = string.format("<span style='color:#ebcb8b'>Removed marker: %s (%d, %d)</span>", existing.name, tx, ty)
-          BatUI.updateWorldMapHeader()
+        else
+          local pinName = string.format("Pin (%d, %d)", tx, ty)
+          BatUI.addWorldPoi(cont, tx, ty, pinName, true)
+          BatUI.WorldMap.hoverText = string.format("<span style='color:#a3be8c'>Pinned (%d, %d)</span>", tx, ty)
         end
+        BatUI.updateWorldMapHeader()
         return
       end
       lastRightTime, lastRightTx, lastRightTy = now, tx, ty
       if existing then
         BatUI.WorldMap.hoverText = string.format("<span style='color:#ebcb8b'>%s (%d, %d) — Right double-click to remove</span>", existing.name, existing.x, existing.y)
       else
-        BatUI.WorldMap.hoverText = string.format("<span style='color:#88c0d0'>Tile (%d, %d)</span>", tx, ty)
+        BatUI.WorldMap.hoverText = string.format("<span style='color:#88c0d0'>Tile (%d, %d) — Right double-click to pin</span>", tx, ty)
       end
       BatUI.updateWorldMapHeader()
       return
@@ -1178,12 +1186,8 @@ function BatUI.buildWorldMapWindow()
           else
             BatUI.WorldMap.hoverText = string.format("<span style='color:#ebcb8b'>%s (%d, %d) has no 2D indoor map</span>", existing.name, tx, ty)
           end
-        else
-          local pinName = string.format("Pin (%d, %d)", tx, ty)
-          BatUI.addWorldPoi(cont, tx, ty, pinName, true)
-          BatUI.WorldMap.hoverText = string.format("<span style='color:#a3be8c'>Pinned (%d, %d)</span>", tx, ty)
+          BatUI.updateWorldMapHeader()
         end
-        BatUI.updateWorldMapHeader()
         return
       end
       lastLeftTime, lastLeftTx, lastLeftTy = now, tx, ty
