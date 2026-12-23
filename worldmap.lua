@@ -399,7 +399,6 @@ function BatUI.addWorldPoi(continent, x, y, name, isManual, roomId)
     local savedRoomId = roomId or (existing and existing.roomId) or nil
     BatUI.WorldMap.pois[cont][key] = { x = x, y = y, name = cleanName, manual = (isManual == true), roomId = savedRoomId }
     BatUI.markWorldMapDirty(cont)
-    BatUI.saveWorldMap()
     if BatUI.WorldMap.canvasCreated and BatUI.WorldMap.activeCont == cont then
       BatUI.rebakePoiOverlay(cont)
       if BatUI.WorldMap.visible and BatUI.syncWorldMapMarkers then BatUI.syncWorldMapMarkers(cont) end
@@ -950,9 +949,11 @@ function BatUI.syncWorldMapMarkers(cont)
       lbl.lastMapped = isMapped
     end
     lbl.poiData = { x = poi.x, y = poi.y, name = poi.name, manual = poi.manual, cont = cont }
-    if lbl.lastEchoText ~= poi.name then
-      lbl:echo(poi.name)
-      lbl.lastEchoText = poi.name
+    local col = isMapped and "#88c0d0" or "#ebcb8b"
+    local richText = string.format("<span style='color:%s;'>%s</span>", col, poi.name)
+    if lbl.lastEchoText ~= richText then
+      lbl:echo(richText)
+      lbl.lastEchoText = richText
     end
     lbl:move(math.floor(item.lx + 6), math.floor(item.ly - 9))
     if not lbl.isVisible then
@@ -1266,10 +1267,27 @@ function BatUI.refreshWorldMap(forceRebuild)
       BatUI.WorldMap.lastCentered = { cont = cont, x = ax, y = ay }
     end
   elseif forceRebuild or not BatUI.WorldMap.camX or BatUI.WorldMap.camX == 0 then
-    local b = BatUI.WorldMap.bounds and BatUI.WorldMap.bounds[cont]
-    local cx = b and ((b.w * TILE_SIZE) / 2) or 2048
-    local cy = b and ((b.h * TILE_SIZE) / 2) or 2048
-    applyCanvasView(cx, cy, BatUI.WorldMap.zoom or 3, true)
+    local loc = BatUI.State and BatUI.State.location
+    local targetX, targetY = nil, nil
+    if loc and loc.area then
+      local targetArea = loc.area:lower()
+      for _, poi in pairs(BatUI.WorldMap.pois[cont] or {}) do
+        if poi.name and poi.name:lower() == targetArea then
+          targetX, targetY = poi.x, poi.y
+          break
+        end
+      end
+    end
+    if targetX and targetY then
+      local half = math.floor(TILE_SIZE / 2)
+      local cx, cy = BatUI.tileToCanvasPx(cont, targetX, targetY)
+      applyCanvasView(cx + half, cy + half, BatUI.WorldMap.zoom or 3, true)
+    else
+      local b = BatUI.WorldMap.bounds and BatUI.WorldMap.bounds[cont]
+      local cx = b and ((b.w * TILE_SIZE) / 2) or 2048
+      local cy = b and ((b.h * TILE_SIZE) / 2) or 2048
+      applyCanvasView(cx, cy, BatUI.WorldMap.zoom or 3, true)
+    end
   end
 end
 
