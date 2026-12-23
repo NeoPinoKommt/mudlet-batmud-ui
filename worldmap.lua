@@ -362,12 +362,6 @@ end
 
 function BatUI.markWorldMapDirty(cont)
   BatUI.WorldMap.dirty[cont] = true
-  if BatUI.worldmapSaveTimerId then
-    killTimer(BatUI.worldmapSaveTimerId)
-  end
-  BatUI.worldmapSaveTimerId = tempTimer(2.0, function()
-    BatUI.saveWorldMap()
-  end)
 end
 
 function BatUI.addWorldPoi(continent, x, y, name, isManual, roomId)
@@ -384,7 +378,6 @@ function BatUI.addWorldPoi(continent, x, y, name, isManual, roomId)
           if roomId and existingPoi.roomId ~= roomId then
             existingPoi.roomId = roomId
             BatUI.markWorldMapDirty(cont)
-            BatUI.saveWorldMap()
           end
           return
         end
@@ -416,7 +409,6 @@ function BatUI.linkWorldPoiRoom(continent, x, y, name, roomId)
       if dist <= 15 and (not existingPoi.roomId or not (roomExists and roomExists(existingPoi.roomId))) then
         existingPoi.roomId = roomId
         BatUI.markWorldMapDirty(cont)
-        BatUI.saveWorldMap()
         if BatUI.WorldMap.visible and BatUI.WorldMap.activeCont == cont and BatUI.syncWorldMapMarkers then
           BatUI.syncWorldMapMarkers(cont)
         end
