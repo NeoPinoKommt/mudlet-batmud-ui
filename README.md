@@ -14,14 +14,22 @@ A native Mudlet Geyser UI package for [BatMUD](https://bat.org) powered by BatMU
 
 ### Requirements
 
-Requires a Mudlet build with custom escape delimiters (PR #13345) and `TLabel` in-RAM pixel canvas support (PR #13427):
+Requires a Mudlet build with custom escape delimiters (PR #13345 - merged) and `TLabel` in-RAM pixel canvas support (PR #13427) (or **Mudlet 5.2.0+** once merged):
 
-- **Pre-built PR Test Builds** (available at the bottom of the [Mudlet PR #13427 page](https://github.com/Mudlet/Mudlet/pull/13427) under **Checks / Artifacts**, or in Mudlet 5.2.0+ once merged):
-  - [Download for Windows](https://make.mudlet.org/snapshots/d82880/Mudlet-5.1.0-testing-pr13427-6588554-windows-64.zip)
-  - [Download for macOS](https://make.mudlet.org/snapshots/2d71fd/Mudlet-5.1.0-testing-pr13427-6588554-arm64.dmg)
-  - [Download for Linux](https://make.mudlet.org/snapshots/2770ad/Mudlet-5.1.0-testing-pr13427-6588554-linux-x64.AppImage.tar)
-- Test builds run side-by-side without overwriting your stable Mudlet installation.
+* **Option 1 — Permanent Fork Release Builds (`v5.1.0-label-canvas`):**
+  * [Download for Windows x64 (`Mudlet-5.1.0-windows-64.zip`)](https://github.com/NeoPinoKommt/Mudlet/releases/download/v5.1.0-label-canvas/Mudlet-5.1.0-windows-64.zip)
+  * [Download for Raspberry Pi 500+ / Linux ARM64 (`Mudlet-5.1.0-linux-arm64.tar.gz`)](https://github.com/NeoPinoKommt/Mudlet/releases/download/v5.1.0-label-canvas/Mudlet-5.1.0-linux-arm64.tar.gz)
+  * **Pros:** Direct 1-click downloads that **never expire**, require no GitHub account login, and include a pre-built Raspberry Pi 500+ (`arm64`) binary.
+  * **Cons:** Hosted on a personal fork (`NeoPinoKommt/Mudlet` and created there on github workflows) rather than upstream `Mudlet/Mudlet`, and **unsigned** (on Windows, click **More info → Run anyway** on the SmartScreen prompt).
 
+* **Option 2 — Upstream Mudlet PR #13427 CI Builds (Windows / macOS / Linux x64):**
+  * [Download for Windows](https://make.mudlet.org/snapshots/d82880/Mudlet-5.1.0-testing-pr13427-6588554-windows-64.zip)
+  * [Download for macOS](https://make.mudlet.org/snapshots/2d71fd/Mudlet-5.1.0-testing-pr13427-6588554-arm64.dmg)
+  * [Download for Linux](https://make.mudlet.org/snapshots/2770ad/Mudlet-5.1.0-testing-pr13427-6588554-linux-x64.AppImage.tar)
+  * **Pros:** Built directly by upstream `Mudlet/Mudlet` CI and includes **macOS** and **Linux x64** builds.
+  * **Cons:** GitHub Actions artifacts **expire after 90 days**, require a GitHub login if downloaded from Actions directly, and are also **unsigned** (SmartScreen prompt on Windows).
+
+* Both options run side-by-side in their own folder without overwriting your stable Mudlet installation.
 
 ## Installation
 1. Download and launch one of the Mudlet test builds above.
