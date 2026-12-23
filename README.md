@@ -36,6 +36,7 @@ Requires a Mudlet build with custom escape delimiters (PR #13345 - merged) and `
 2. Connect to `batmud.bat.org` (port `23`) and log in to your character.
 3. Drag and drop **`BatMUD_UI.mpackage`** onto the Mudlet window (or install it via **Package Manager** `Alt+O`).
 4. **Disconnect and reconnect (`Alt+R`)** so BatMUD initializes the Batclient protocol stream and populates the side panels, party grid, and prot timers.
+5. **If Mudlet Base UI overlaps the right panel on a new profile:** Run `baseui hide` once in the Mudlet command line (remembered across sessions) so `Alt+M` opens Mudlet's standard floating 2D Mapper window cleanly.
 
 ## Updating the Package
 1. Download the newest **`BatMUD_UI.mpackage`** from [Releases](../../releases).
