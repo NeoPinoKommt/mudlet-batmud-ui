@@ -525,8 +525,21 @@ function BatUI.harvestSpecMap(rawBody)
     end
   end
 
-  if #gridRows < 11 then return end
-  local centerRowIdx = 6
+  if #gridRows < 5 then return end
+  local centerRowIdx, centerColIdx = nil, nil
+  for rIdx, rowCells in ipairs(gridRows) do
+    for cIdx, cell in ipairs(rowCells) do
+      if cell.ch == "*" or cell.ch == "@" then
+        centerRowIdx, centerColIdx = rIdx, cIdx
+        break
+      end
+    end
+    if centerRowIdx then break end
+  end
+  if not centerRowIdx or not centerColIdx then
+    centerRowIdx = math.floor(#gridRows / 2) + 1
+    centerColIdx = 10
+  end
 
   -- Skip city REALM_MAP frames (no server X,Y coordinates) while recording city name for header
   local cityPrefix = rawBody:match("Loc:%s*([^(%r%n]+)%s*%(")

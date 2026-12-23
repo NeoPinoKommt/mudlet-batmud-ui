@@ -476,21 +476,16 @@ BatUI.Handlers = {
       BatUI.GUI.mapWin:clear()
       BatUI.GUI.mapWin:hecho(displayBody)
       if BatUI.WorldMap then
-        BatUI.WorldMap.pendingSpecMap = body
-        if BatUI.specMapHarvestTimerId then
-          killTimer(BatUI.specMapHarvestTimerId)
-        end
-        BatUI.specMapHarvestTimerId = tempTimer(0.15, function()
-          BatUI.specMapHarvestTimerId = nil
-          if BatUI.WorldMap.pendingSpecMap and BatUI.harvestSpecMap then
-            local pending = BatUI.WorldMap.pendingSpecMap
-            BatUI.WorldMap.pendingSpecMap = nil
-            BatUI.harvestSpecMap(pending)
-            if BatUI.WorldMap.visible and BatUI.scheduleWorldMapRefresh then
-              BatUI.scheduleWorldMapRefresh()
-            end
+        local loc = BatUI.State and BatUI.State.location
+        if loc and loc.lastCode60Epoch and (getEpoch() - loc.lastCode60Epoch) <= 0.25 and BatUI.harvestSpecMap then
+          BatUI.WorldMap.pendingSpecMap = nil
+          BatUI.harvestSpecMap(body)
+          if BatUI.WorldMap.visible and BatUI.scheduleWorldMapRefresh then
+            BatUI.scheduleWorldMapRefresh()
           end
-        end)
+        else
+          BatUI.WorldMap.pendingSpecMap = body
+        end
       end
       return
     elseif arg == "spec_prompt" then
@@ -607,6 +602,7 @@ BatUI.Handlers = {
       loc.lastOverworldMapKey = contKey
       loc.lastOverworldX = loc.x
       loc.lastOverworldY = loc.y
+      loc.lastCode60Epoch = getEpoch()
       if BatUI.recordTravelCoord then
         BatUI.recordTravelCoord(contKey, loc.x, loc.y)
       end
