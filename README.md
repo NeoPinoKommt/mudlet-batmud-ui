@@ -8,7 +8,8 @@ A native Mudlet Geyser UI package for [BatMUD](https://bat.org) powered by BatMU
 - **Live Prot & Buff Timers:** Self-updating `MM:SS` countdown badges for active spells and effects (such as `greater darkness`), plus `[PROT DOWN]` alerts.
 - **Side-by-Side City & Wilderness Map:** Cleanly aligned ASCII map and room description with dynamic font scaling.
 - **Zero-Setup Indoor 2D Auto-Mapper (`Alt+M`):** Automatically maps dungeons, towns, and indoor buildings in Mudlet's built-in 2D Mapper (`Alt+M`) as you walk—no `start mapping`, `find prompt`, or regex triggers required.
-- **Toggleable Overworld Continent Map (`worldmap`):** Floating continent map with live fog-of-war exploration, dual-layer `TLabel` rendering (`500+` markers at 60 FPS), color-coded labels (cyan for mapped `Alt+M` indoor areas—left double-click to jump straight to the entry/gatehouse room; gold for overworld regions/custom pins), right double-click marker removal, and optional full-continent PNG support.
+- **Toggleable Overworld Continent Map (`worldmap`):** Floating continent map with live fog-of-war exploration, dual-layer `TLabel` rendering (`500+` markers at 60 FPS), left/right drag-panning, mouse-wheel zoom, right double-click marker removal, and optional full-continent PNG support.
+- **2D Mapper Map Preview From Worldmap:** Mapped indoor locations display their worldmap labels in **cyan** (while unmapped regions/pins stay **gold**); left double-clicking a cyan label opens Mudlet's 2D Mapper (`Alt+M`) and previews that area's entry/gatehouse room without moving your character in-game.
 - **Dedicated Channel & Combat Consoles:** Separates chat channels (`chan_*`) and battle spam (`spec_battle`) from the main window while suppressing prompt spam.
 
 ### Requirements
