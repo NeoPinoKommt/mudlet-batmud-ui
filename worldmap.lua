@@ -20,8 +20,11 @@ BatUI.WorldMapTilesFile = BatUI.WorldMapDir .. "/world_tiles.lua"
 BatUI.WorldMapPoisFile = BatUI.WorldMapDir .. "/world_pois.lua"
 BatUI.WorldMapUserPngDir = BatUI.WorldMapDir .. "/maps"
 BatUI.WorldMapTilesetFile = BatUI.WorldMapDir .. "/world_tileset.png"
+BatUI.WorldMapPoiSpriteFile = BatUI.WorldMapDir .. "/world_poi_sprite.png"
 
 local CANVAS_NAME = "BatUI_WorldMapCanvas"
+local POI_CANVAS_NAME = "BatUI_WM_PoiCanvas"
+local MAX_POI_TEXT_LABELS = 25
 local TILE_SIZE = 8
 
 function BatUI.getActiveMapKey()
@@ -132,7 +135,7 @@ local function pngChunk(tag, data)
   return u32be(#data) .. tag .. data .. u32be(crc32(tag .. data))
 end
 
-local function writeRgbPng(path, w, h, rgbRows)
+local function writeRgbPng(path, w, h, rgbRows, colorType)
   local raw = {}
   for y = 1, h do
     raw[#raw + 1] = "\000" .. rgbRows[y]
@@ -159,7 +162,7 @@ local function writeRgbPng(path, w, h, rgbRows)
   end
   zParts[#zParts + 1] = u32be(s2 * 65536 + s1)
 
-  local ihdr = u32be(w) .. u32be(h) .. "\008\002\000\000\000"
+  local ihdr = u32be(w) .. u32be(h) .. "\008" .. (colorType or "\002") .. "\000\000\000"
   local png = "\137PNG\r\n\026\n"
     .. pngChunk("IHDR", ihdr)
     .. pngChunk("IDAT", table.concat(zParts))
@@ -311,6 +314,52 @@ function BatUI.ensureTilesetAtlas()
   return writeRgbPng(BatUI.WorldMapTilesetFile, w, h, rgbRows)
 end
 
+function BatUI.ensurePoiSprite()
+  BatUI.ensureWorldMapDirs()
+  if io.exists(BatUI.WorldMapPoiSpriteFile) then return true end
+  local tr = "\000\000\000\000"
+  local gd = "\235\203\139\255" -- #EBCB8B gold diamond
+  local dk = "\022\024\029\220" -- subtle dark outline
+  local pattern = {
+    "...dd...",
+    "..dggd..",
+    ".dggggd.",
+    "dggggggd",
+    "dggggggd",
+    ".dggggd.",
+    "..dggd..",
+    "...dd...",
+  }
+  local rows = {}
+  for y = 1, 8 do
+    local row = {}
+    for x = 1, 8 do
+      local c = pattern[y]:sub(x, x)
+      row[#row + 1] = (c == "g" and gd) or (c == "d" and dk) or tr
+    end
+    rows[#rows + 1] = table.concat(row)
+  end
+  return writeRgbPng(BatUI.WorldMapPoiSpriteFile, 8, 8, rows, "\006")
+end
+
+function BatUI.rebakePoiOverlay(cont)
+  if not BatUI.WorldMap.canvasCreated then return end
+  cont = (cont or BatUI.WorldMap.activeCont or ""):lower()
+  local b = BatUI.WorldMap.bounds and BatUI.WorldMap.bounds[cont]
+  local w = (b and b.w or DEFAULT_CANVAS_TILES) * TILE_SIZE
+  local h = (b and b.h or DEFAULT_CANVAS_TILES) * TILE_SIZE
+  setLabelCanvas(POI_CANVAS_NAME, w, h)
+  if BatUI.ensurePoiSprite() then
+    for _, poi in pairs(BatUI.WorldMap.pois[cont] or {}) do
+      local dx, dy = BatUI.tileToCanvasPx(cont, poi.x, poi.y)
+      blitLabelTile(POI_CANVAS_NAME, dx, dy, BatUI.WorldMapPoiSpriteFile, 0, 0, TILE_SIZE, TILE_SIZE)
+    end
+  end
+  if BatUI.WorldMap.camX and BatUI.WorldMap.camY then
+    setLabelCanvasView(POI_CANVAS_NAME, BatUI.WorldMap.camX, BatUI.WorldMap.camY, BatUI.WorldMap.zoom or 3)
+  end
+end
+
 function BatUI.markWorldMapDirty(cont)
   BatUI.WorldMap.dirty[cont] = true
   if BatUI.worldmapSaveTimerId then
@@ -345,8 +394,9 @@ function BatUI.addWorldPoi(continent, x, y, name, isManual)
     BatUI.WorldMap.pois[cont][key] = { x = x, y = y, name = cleanName, manual = (isManual == true) }
     BatUI.markWorldMapDirty(cont)
     BatUI.saveWorldMap()
-    if BatUI.WorldMap.visible and BatUI.WorldMap.activeCont == cont and BatUI.syncWorldMapMarkers then
-      BatUI.syncWorldMapMarkers(cont)
+    if BatUI.WorldMap.canvasCreated and BatUI.WorldMap.activeCont == cont then
+      BatUI.rebakePoiOverlay(cont)
+      if BatUI.WorldMap.visible and BatUI.syncWorldMapMarkers then BatUI.syncWorldMapMarkers(cont) end
     end
   end
 end
@@ -358,7 +408,8 @@ function BatUI.removeWorldPoi(continent, x, y)
   if BatUI.WorldMap.pois[cont] and BatUI.WorldMap.pois[cont][key] then
     BatUI.WorldMap.pois[cont][key] = nil
     BatUI.markWorldMapDirty(cont)
-    if BatUI.WorldMap.canvasCreated and BatUI.WorldMap.activeCont == cont and BatUI.syncWorldMapMarkers then
+    if BatUI.WorldMap.canvasCreated and BatUI.WorldMap.activeCont == cont then
+      BatUI.rebakePoiOverlay(cont)
       BatUI.syncWorldMapMarkers(cont)
     end
     return true
@@ -641,6 +692,7 @@ function BatUI.loadContinentIntoCanvas(cont, forceRepaint)
     setLabelCanvas(CANVAS_NAME, userPng)
     BatUI.WorldMap.activeCont = cont
     BatUI.WorldMap.usingUserPng = true
+    BatUI.rebakePoiOverlay(cont)
     BatUI.syncWorldMapMarkers(cont)
     return
   end
@@ -692,6 +744,7 @@ function BatUI.loadContinentIntoCanvas(cont, forceRepaint)
     end
   end
 
+  BatUI.rebakePoiOverlay(cont)
   BatUI.syncWorldMapMarkers(cont)
 end
 
@@ -705,6 +758,7 @@ local function applyCanvasView(cx, cy, zoom, immediate)
       BatUI.WorldMap.viewTimerId = nil
     end
     setLabelCanvasView(CANVAS_NAME, BatUI.WorldMap.camX, BatUI.WorldMap.camY, BatUI.WorldMap.zoom)
+    setLabelCanvasView(POI_CANVAS_NAME, BatUI.WorldMap.camX, BatUI.WorldMap.camY, BatUI.WorldMap.zoom)
     if BatUI.syncWorldMapMarkers and BatUI.WorldMap.activeCont then
       BatUI.syncWorldMapMarkers(BatUI.WorldMap.activeCont)
     end
@@ -715,6 +769,7 @@ local function applyCanvasView(cx, cy, zoom, immediate)
       BatUI.WorldMap.viewTimerId = nil
       if BatUI.WorldMap.visible and BatUI.WorldMap.camX and BatUI.WorldMap.camY then
         setLabelCanvasView(CANVAS_NAME, BatUI.WorldMap.camX, BatUI.WorldMap.camY, BatUI.WorldMap.zoom)
+        setLabelCanvasView(POI_CANVAS_NAME, BatUI.WorldMap.camX, BatUI.WorldMap.camY, BatUI.WorldMap.zoom)
         if BatUI.syncWorldMapMarkers and BatUI.WorldMap.activeCont then
           BatUI.syncWorldMapMarkers(BatUI.WorldMap.activeCont)
         end
@@ -743,69 +798,72 @@ function BatUI.syncWorldMapMarkers(cont)
     BatUI.loadWorldMap()
   end
 
-  BatUI.WorldMap.markerLabels = BatUI.WorldMap.markerLabels or {}
-  local activeIds = {}
-
+  BatUI.WorldMap.poiPool = BatUI.WorldMap.poiPool or {}
   local canvas = BatUI.GUI.worldMapCanvas
   local cw, ch = canvas.get_width(), canvas.get_height()
   local mode = BatUI.WorldMap.labels or "auto"
   local showText = (mode == "on") or (mode == "auto" and (BatUI.WorldMap.zoom or 3) >= 0.12)
   local half = math.floor(TILE_SIZE / 2)
+  local centerX, centerY = cw / 2, ch / 2
 
-  for key, poi in pairs(BatUI.WorldMap.pois[cont] or {}) do
-    local id = "poi_" .. key
-    local cx, cy = BatUI.tileToCanvasPx(cont, poi.x, poi.y)
-    local lx, ly = canvasToLabelPx(cx + half, cy + half)	
-    if lx and ly and lx >= 5 and ly >= 9 and lx <= cw - 12 and ly <= ch - 10 then
-      activeIds[id] = true
-      local lbl = BatUI.WorldMap.markerLabels[id]
-      if not lbl then
-        lbl = Geyser.Label:new({
-          name = "BatUI_WM_M_" .. id,
-          x = 0, y = 0, width = "160px", height = "18px",
-        }, canvas)
-        lbl:setStyleSheet("background-color: transparent; color: #ebcb8b; font-size: 8pt; font-weight: bold;")
-        lbl.lastClick = 0
-        lbl:setClickCallback(function()
-          local p = lbl.poiData
-          if not p then return end
-          local now = os.clock()
-          if (now - lbl.lastClick) <= 0.40 and p.manual then
-            lbl.lastClick = 0
-            BatUI.removeWorldPoi(cont, p.x, p.y)
-            BatUI.WorldMap.hoverText = string.format("<span style='color:#ebcb8b'>Removed pin at (%d, %d)</span>", p.x, p.y)
-            BatUI.updateWorldMapHeader()
-            return
-          end
-          lbl.lastClick = now
-          BatUI.WorldMap.hoverText = string.format("<span style='color:#ebcb8b'>%s (%d, %d)</span>", p.name, p.x, p.y)
+  local candidates = {}
+  if showText then
+    for _, poi in pairs(BatUI.WorldMap.pois[cont] or {}) do
+      local cx, cy = BatUI.tileToCanvasPx(cont, poi.x, poi.y)
+      local lx, ly = canvasToLabelPx(cx + half, cy + half)
+      if lx and ly and lx >= 5 and ly >= 9 and lx <= cw - 8 and ly <= ch - 12 then
+        local dx, dy = lx - centerX, ly - centerY
+        candidates[#candidates + 1] = { poi = poi, lx = lx, ly = ly, distSq = dx * dx + dy * dy }
+      end
+    end
+    table.sort(candidates, function(a, b) return a.distSq < b.distSq end)
+  end
+
+  local maxLabels = BatUI.WorldMap.maxPoiLabels or MAX_POI_TEXT_LABELS
+  local count = math.min(#candidates, maxLabels)
+  for i = 1, count do
+    local item = candidates[i]
+    local poi = item.poi
+    local lbl = BatUI.WorldMap.poiPool[i]
+    if not lbl then
+      lbl = Geyser.Label:new({
+        name = "BatUI_WM_Pool_" .. i,
+        x = 0, y = 0, width = "160px", height = "18px",
+      }, BatUI.GUI.worldMapPoiCanvas)
+      lbl:setStyleSheet("background-color: transparent; color: #ebcb8b; font-size: 8pt; font-weight: bold;")
+      lbl.lastClick = 0
+      lbl:setClickCallback(function()
+        local p = lbl.poiData
+        if not p then return end
+        local now = os.clock()
+        if (now - lbl.lastClick) <= 0.40 and p.manual then
+          lbl.lastClick = 0
+          BatUI.removeWorldPoi(p.cont, p.x, p.y)
+          BatUI.WorldMap.hoverText = string.format("<span style='color:#ebcb8b'>Removed pin at (%d, %d)</span>", p.x, p.y)
           BatUI.updateWorldMapHeader()
-        end)
-        BatUI.WorldMap.markerLabels[id] = lbl
-      end
-      lbl.poiData = { x = poi.x, y = poi.y, name = poi.name, manual = poi.manual, cont = cont }
-      local drawX = math.floor(lx - 5)
-      local drawY = math.floor(ly - 9)
-      local availW = math.min(160, math.max(14, cw - drawX))
-      if lbl.lastWidth ~= availW then
-        lbl:resize(availW .. "px", "18px")
-        lbl.lastWidth = availW
-      end
-      local text = (showText and availW >= 28) and ("◆ " .. poi.name) or "◆"
-      if lbl.lastEchoText ~= text then
-        lbl:echo(text)
-        lbl.lastEchoText = text
-      end
-      lbl:move(drawX, drawY)
-      if not lbl.isVisible then
-        lbl:show()
-        lbl.isVisible = true
-      end
+          return
+        end
+        lbl.lastClick = now
+        BatUI.WorldMap.hoverText = string.format("<span style='color:#ebcb8b'>%s (%d, %d)</span>", p.name, p.x, p.y)
+        BatUI.updateWorldMapHeader()
+      end)
+      BatUI.WorldMap.poiPool[i] = lbl
+    end
+    lbl.poiData = { x = poi.x, y = poi.y, name = poi.name, manual = poi.manual, cont = cont }
+    if lbl.lastEchoText ~= poi.name then
+      lbl:echo(poi.name)
+      lbl.lastEchoText = poi.name
+    end
+    lbl:move(math.floor(item.lx + 6), math.floor(item.ly - 9))
+    if not lbl.isVisible then
+      lbl:show()
+      lbl.isVisible = true
     end
   end
 
-  for id, lbl in pairs(BatUI.WorldMap.markerLabels) do
-    if id ~= "player" and not activeIds[id] and lbl.isVisible then
+  for i = count + 1, #BatUI.WorldMap.poiPool do
+    local lbl = BatUI.WorldMap.poiPool[i]
+    if lbl and lbl.isVisible then
       lbl:hide()
       lbl.isVisible = false
     end
@@ -934,6 +992,12 @@ function BatUI.buildWorldMapWindow()
     width = (winW - 4) .. "px", height = (winH - 32) .. "px",
   }, BatUI.GUI.worldMapWin)
   BatUI.GUI.worldMapCanvas:setStyleSheet("background-color: #16181d;")
+  BatUI.GUI.worldMapPoiCanvas = Geyser.Label:new({
+    name = POI_CANVAS_NAME,
+    x = 0, y = 0,
+    width = "100%", height = "100%",
+  }, BatUI.GUI.worldMapCanvas)
+  BatUI.GUI.worldMapPoiCanvas:setStyleSheet("QLabel { background: transparent; background-color: rgba(0, 0, 0, 0); border: none; }")
   BatUI.WorldMap.canvasCreated = true
 
   local panning = false
@@ -943,7 +1007,7 @@ function BatUI.buildWorldMapWindow()
   local lastClickTime = 0
   local lastClickTx, lastClickTy = nil, nil
 
-  BatUI.GUI.worldMapCanvas:setClickCallback(function(event)
+  BatUI.GUI.worldMapPoiCanvas:setClickCallback(function(event)
     if event.button == "LeftButton" then
       panning = true
       panMoved = false
@@ -954,7 +1018,7 @@ function BatUI.buildWorldMapWindow()
     end
   end)
 
-  BatUI.GUI.worldMapCanvas:setMoveCallback(function(event)
+  BatUI.GUI.worldMapPoiCanvas:setMoveCallback(function(event)
     if not panning then return end
     local dx = event.x - panStartX
     local dy = event.y - panStartY
@@ -967,7 +1031,7 @@ function BatUI.buildWorldMapWindow()
     end
   end)
 
-  BatUI.GUI.worldMapCanvas:setReleaseCallback(function(event)
+  BatUI.GUI.worldMapPoiCanvas:setReleaseCallback(function(event)
     local wasPan = panMoved
     if event.button == "LeftButton" then
       panning = false
@@ -1014,7 +1078,7 @@ function BatUI.buildWorldMapWindow()
     BatUI.updateWorldMapHeader()
   end)
 
-  BatUI.GUI.worldMapCanvas:setWheelCallback(function(event)
+  BatUI.GUI.worldMapPoiCanvas:setWheelCallback(function(event)
     local z = BatUI.WorldMap.zoom or 3
     local delta = event.angleDeltaY or event.y or 0
     if delta > 0 then
