@@ -32,6 +32,12 @@
         <eventHandlerList />
       </Script>
       <Script isActive="yes" isFolder="no">
+        <name>mapper</name>
+        <packageName></packageName>
+        <script>dofile(getMudletHomeDir() .. "/BatMUD_UI/mapper.lua")</script>
+        <eventHandlerList />
+      </Script>
+      <Script isActive="yes" isFolder="no">
         <name>init</name>
         <packageName></packageName>
         <script>dofile(getMudletHomeDir() .. "/BatMUD_UI/init.lua")</script>

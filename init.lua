@@ -58,16 +58,6 @@ function BatUI.init()
     end)
   end)
 
-  -- 5. Clean up C++ delimiter hooks if the package is uninstalled
-  if BatUI.uninstallHandlerId then
-    killAnonymousEventHandler(BatUI.uninstallHandlerId)
-  end
-  BatUI.uninstallHandlerId = registerAnonymousEventHandler("sysUninstallPackage", function(_, pkgName)
-    if pkgName == "BatMUD_UI" and clearCustomEscapeDelimiters then
-      clearCustomEscapeDelimiters()
-    end
-  end)
-
   -- 6. Save explored overworld tiles on disconnect
   if BatUI.worldmapSaveHandlerId then
     killAnonymousEventHandler(BatUI.worldmapSaveHandlerId)
@@ -273,6 +263,22 @@ end
     end
   end)
   
+  if BatUI.mapperAliasId then killAlias(BatUI.mapperAliasId) end
+  BatUI.mapperAliasId = tempAlias("^mapper(.*)$", function()
+    local rawArg = (matches[2] or ""):match("^%s*(.-)%s*$")
+    local arg = rawArg:lower()
+    if arg == "export" or arg:match("^export%s+") then
+      if BatUI.exportMapper then BatUI.exportMapper(rawArg:match("^[Ee][Xx][Pp][Oo][Rr][Tt]%s+(.+)$")) end
+    elseif arg == "merge" or arg:match("^merge%s+") then
+      if BatUI.mergeMapper then BatUI.mergeMapper(rawArg:match("^[Mm][Ee][Rr][Gg][Ee]%s+(.+)$")) end
+    elseif arg == "save" then
+      if saveMap then saveMap() end
+      cecho("\n<green>[BatUI] 2D Mapper database saved.\n")
+    else
+      cecho("\n<yellow>[BatUI] Usage: mapper export [file] | mapper merge [file|dir] | mapper save\n")
+    end
+  end)
+
   -- 13. Capture BatMUD's 21x13 overworld 'map' command output ("You glance around.") for mob-free terrain harvesting
   if BatUI.bigMapTriggerId then
     killTrigger(BatUI.bigMapTriggerId)
