@@ -38,6 +38,11 @@ Requires a Mudlet build with custom escape delimiters (PR #13345 - merged) and `
 4. **Disconnect and reconnect (`Alt+R`)** so BatMUD initializes the Batclient protocol stream and populates the side panels, party grid, and prot timers.
 5. **If Mudlet Base UI overlaps the right panel on a new profile:** Run `baseui hide` once in the Mudlet command line (remembered across sessions) so `Alt+M` opens Mudlet's standard floating 2D Mapper window cleanly.
 
+## F1–F12 Macro Strip (`fkeys`)
+* **12-Box Top Macro Bar:** Displays `F1`–`F12` along the top of the main text window (enabled by default; toggle anytime with **`fkeys`** / **`fkeys on`** / **`fkeys off`**).
+* **48-Key Modifier Bank:** Supports **`F1`–`F12`**, **`Shift + F1`–`F12`**, **`Ctrl + F1`–`F12`**, and **`Ctrl + Shift + F1`–`F12`** for MUD commands (semicolon-separated) or inline Lua (`lua:...`).
+* **Visual Feedback & Inline Editor:** Pressing any `F1`–`F12` key or left-clicking its box flashes the key (`0.18s`) to confirm execution. **Right-click** any `F1`–`F12` box to open the inline editor with clickable `F1` / `Shift` / `Ctrl` / `Ctrl+Shift` tabs—type a command or `lua:...` and press **Enter** to save (or leave blank / type `clear` to unbind).
+
 ## Updating the Package
 1. Download the newest **`BatMUD_UI.mpackage`** from [Releases](../../releases).
 2. Drag and drop the new `.mpackage` onto the Mudlet window (Mudlet will automatically replace the previous version).

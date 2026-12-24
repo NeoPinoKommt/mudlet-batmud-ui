@@ -26,6 +26,16 @@ function BatUI.init()
     BatUI.loadWorldMap()
   end
 
+  if BatUI.loadFKeys then
+    BatUI.loadFKeys()
+  end
+  if BatUI.fkeysResizeHandlerId then
+    killAnonymousEventHandler(BatUI.fkeysResizeHandlerId)
+  end
+  BatUI.fkeysResizeHandlerId = registerAnonymousEventHandler("sysWindowResizeEvent", function()
+    if BatUI.resizeFKeysBar then BatUI.resizeFKeysBar() end
+  end)
+
   -- 3. Register single fast event handler for sysCustomEscapeReceived
   if BatUI.eventHandlerId then
     killAnonymousEventHandler(BatUI.eventHandlerId)
@@ -295,4 +305,37 @@ end
     end, 13)
   end)
   
+  -- 14. Toggle and configure 12-box F1-F12 macro strip
+  if BatUI.fkeysToggleAliasId then killAlias(BatUI.fkeysToggleAliasId) end
+  BatUI.fkeysToggleAliasId = tempAlias("^fkeys(?:\\s+(.*))?$", function()
+    local arg = (matches[2] or ""):match("^%s*(.-)%s*$"):lower()
+    if arg == "" or arg == "toggle" then
+      BatUI.setFKeysVisible(not BatUI.FKeys.visible)
+    elseif arg == "on" or arg == "show" then
+      BatUI.setFKeysVisible(true)
+    elseif arg == "off" or arg == "hide" then
+      BatUI.setFKeysVisible(false)
+    elseif arg == "list" then
+      for idx = 1, 12 do BatUI.printFKeyInfo(idx) end
+    else
+      cecho("\n<yellow>[BatUI] Usage: fkeys [on|off|toggle|list]\n")
+    end
+  end)
+
+  if BatUI.fkeyBindAliasId then killAlias(BatUI.fkeyBindAliasId) end
+  BatUI.fkeyBindAliasId = tempAlias("^fkey(?:\\s+(.*))?$", function()
+    local raw = (matches[2] or ""):match("^%s*(.-)%s*$")
+    local mod, idx, cmd = raw:match("^(%a[%a%+]*)%s+(%d+)%s*(.*)$")
+    if mod and idx then
+      BatUI.setFKeyBinding(mod, idx, cmd)
+      return
+    end
+    local idxOnly, cmdOnly = raw:match("^(%d+)%s*(.*)$")
+    if idxOnly then
+      BatUI.setFKeyBinding("none", idxOnly, cmdOnly)
+    else
+      cecho("\n<yellow>[BatUI] Usage: fkey [shift|ctrl|ctrl+shift] <1-12> <command | lua:... | clear>\n")
+    end
+  end)
+
 BatUI.init()

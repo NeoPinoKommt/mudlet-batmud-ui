@@ -20,6 +20,12 @@
         <eventHandlerList />
       </Script>
       <Script isActive="yes" isFolder="no">
+        <name>fkeys</name>
+        <packageName></packageName>
+        <script>dofile(getMudletHomeDir() .. "/BatMUD_UI/fkeys.lua")</script>
+        <eventHandlerList />
+      </Script>
+      <Script isActive="yes" isFolder="no">
         <name>parsers</name>
         <packageName></packageName>
         <script>dofile(getMudletHomeDir() .. "/BatMUD_UI/parsers.lua")</script>

@@ -30,6 +30,7 @@ function BatUI.setMapFontSize(size)
   BatUI.GUI.mapWin:setFontSize(size)
   BatUI.GUI.mapWin:resize(sideWidth .. "px", mapHeight .. "px")
   BatUI.GUI.sidebar:reposition()
+  if BatUI.resizeFKeysBar then BatUI.resizeFKeysBar() end
 
   BatUI.saveConfig()
   cecho(string.format("\n<green>[BatUI] Map font size set to %d (Sidebar: %dpx, Map height: %dpx).\n", size, sideWidth, mapHeight))
