@@ -56,7 +56,7 @@ function BatUI.executeFKey(mod, idx)
   else
     for part in cmd:gmatch("[^;]+") do
       local trimmed = part:match("^%s*(.-)%s*$")
-      if trimmed ~= "" then send(trimmed) end
+      if trimmed ~= "" then expandAlias(trimmed) end
     end
   end
 end
