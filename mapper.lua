@@ -37,14 +37,14 @@ function BatUI.exportMapper(customPath)
   local areas = getAreaTable() or {}
   local idToKey, areaList, totalRooms = {}, {}, 0
   for areaName, areaId in pairs(areas) do
-    for _, roomId in ipairs(getAreaRooms(areaId) or {}) do
+    for _, roomId in pairs(getAreaRooms(areaId) or {}) do
       if roomExists(roomId) then idToKey[roomId] = makeRoomKey(roomId, areaName) end
     end
   end
 
   for areaName, areaId in pairs(areas) do
     local exportedRooms = {}
-    for _, roomId in ipairs(getAreaRooms(areaId) or {}) do
+    for _, roomId in pairs(getAreaRooms(areaId) or {}) do
       if roomExists(roomId) then
         local key, batHash = makeRoomKey(roomId, areaName)
         local x, y, z = getRoomCoordinates(roomId)
@@ -105,7 +105,7 @@ function BatUI.mergeMapper(customPath)
 
   local keyToLocalId = {}
   for areaName, areaId in pairs(getAreaTable() or {}) do
-    for _, roomId in ipairs(getAreaRooms(areaId) or {}) do
+    for _, roomId in pairs(getAreaRooms(areaId) or {}) do
       if roomExists(roomId) then
         local key, batHash = makeRoomKey(roomId, areaName)
         keyToLocalId[key] = roomId
