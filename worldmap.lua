@@ -1326,3 +1326,83 @@ function BatUI.toggleWorldMap(showState)
     BatUI.GUI.worldMapWin:hide()
   end
 end
+
+function BatUI.exportWorldMap(outPath)
+  BatUI.ensureWorldMapDirs()
+  local target = (outPath and outPath ~= "") and outPath or (BatUI.WorldMapDir .. "/worldmap_export.lua")
+  table.save(target, { version = 1, exportedAt = os.time(), tiles = BatUI.WorldMap.tiles or {}, pois = BatUI.WorldMap.pois or {} })
+  local tileCount, poiCount = 0, 0
+  for _, cols in pairs(BatUI.WorldMap.tiles or {}) do
+    for _, rows in pairs(cols) do
+      for _ in pairs(rows) do tileCount = tileCount + 1 end
+    end
+  end
+  for _, list in pairs(BatUI.WorldMap.pois or {}) do
+    for _ in pairs(list) do poiCount = poiCount + 1 end
+  end
+  cecho(string.format("\n<green>[BatUI] Exported %d tiles and %d POIs -> <white>%s\n", tileCount, poiCount, target))
+  return true
+end
+
+function BatUI.mergeWorldMap(srcPath)
+  local target = (srcPath and srcPath ~= "") and srcPath or (BatUI.WorldMapDir .. "/worldmap_export.lua")
+  local cleanPath = target:gsub("[/\\]+$", "")
+  local inTiles, inPois = {}, {}
+  if io.exists(cleanPath .. "/world_tiles.lua") or io.exists(cleanPath .. "/world_pois.lua") then
+    if io.exists(cleanPath .. "/world_tiles.lua") then table.load(cleanPath .. "/world_tiles.lua", inTiles) end
+    if io.exists(cleanPath .. "/world_pois.lua") then table.load(cleanPath .. "/world_pois.lua", inPois) end
+  elseif io.exists(cleanPath) then
+    local bundle = {}
+    table.load(cleanPath, bundle)
+    if bundle.tiles or bundle.pois then inTiles = bundle.tiles or {}; inPois = bundle.pois or {} else inTiles = bundle end
+  else
+    cecho(string.format("\n<red>[BatUI] Merge source not found: <white>%s\n", target))
+    return false
+  end
+  BatUI.WorldMap.tiles = BatUI.WorldMap.tiles or {}
+  BatUI.WorldMap.pois = BatUI.WorldMap.pois or {}
+  local addedTiles, upgradedTiles, addedPois, touchedConts = 0, 0, 0, {}
+  for cont, cols in pairs(inTiles) do
+    if type(cols) == "table" then
+      local cKey = cont:lower()
+      BatUI.WorldMap.tiles[cKey] = BatUI.WorldMap.tiles[cKey] or {}
+      for x, rows in pairs(cols) do
+        if type(rows) == "table" and type(x) == "number" then
+          BatUI.WorldMap.tiles[cKey][x] = BatUI.WorldMap.tiles[cKey][x] or {}
+          for y, val in pairs(rows) do
+            if type(y) == "number" and type(val) == "string" then
+              local cur = BatUI.WorldMap.tiles[cKey][x][y]
+              if not cur then BatUI.WorldMap.tiles[cKey][x][y] = val; addedTiles = addedTiles + 1; touchedConts[cKey] = true
+              elseif cur:sub(-2) == ":N" and val:sub(-2) == ":D" then BatUI.WorldMap.tiles[cKey][x][y] = val; upgradedTiles = upgradedTiles + 1; touchedConts[cKey] = true end
+            end
+          end
+        end
+      end
+    end
+  end
+  for cont, list in pairs(inPois) do
+    if type(list) == "table" then
+      local cKey = cont:lower()
+      BatUI.WorldMap.pois[cKey] = BatUI.WorldMap.pois[cKey] or {}
+      for key, poi in pairs(list) do
+        if type(poi) == "table" and poi.x and poi.y and poi.name then
+          local cur = BatUI.WorldMap.pois[cKey][key]
+          if not cur then
+            BatUI.WorldMap.pois[cKey][key] = { x = poi.x, y = poi.y, name = poi.name, manual = poi.manual and true or false, roomId = poi.roomId }
+            addedPois = addedPois + 1; touchedConts[cKey] = true
+          elseif not cur.roomId and poi.roomId then cur.roomId = poi.roomId; touchedConts[cKey] = true end
+        end
+      end
+    end
+  end
+  for cKey, _ in pairs(touchedConts) do
+    BatUI.WorldMap.dirty[cKey] = true
+    local cachedPng = string.format("%s/world_%s.png", BatUI.WorldMapDir, cKey)
+    if io.exists(cachedPng) then os.remove(cachedPng) end
+  end
+  if BatUI.WorldMap.activeCont and touchedConts[BatUI.WorldMap.activeCont] then BatUI.WorldMap.canvasCreated = false; BatUI.WorldMap.canvasCont = nil end
+  BatUI.saveWorldMap()
+  if BatUI.WorldMap.visible and BatUI.refreshWorldMap then BatUI.refreshWorldMap(true) end
+  cecho(string.format("\n<green>[BatUI] Merge complete: +%d new tiles, %d night->day upgrades, +%d new POIs.\n", addedTiles, upgradedTiles, addedPois))
+  return true
+end

@@ -262,8 +262,14 @@ end
       else
         cecho("\n<yellow>[BatUI] You must be standing on the overworld to remove a map pin.\n")
       end
+    elseif arg == "export" or arg:match("^export%s+") then
+      local outPath = rawArg:match("^[Ee][Xx][Pp][Oo][Rr][Tt]%s+(.+)$")
+      if BatUI.exportWorldMap then BatUI.exportWorldMap(outPath) end
+    elseif arg == "merge" or arg:match("^merge%s+") then
+      local srcPath = rawArg:match("^[Mm][Ee][Rr][Gg][Ee]%s+(.+)$")
+      if BatUI.mergeWorldMap then BatUI.mergeWorldMap(srcPath) end
     else
-      cecho("\n<yellow>[BatUI] Usage: worldmap | zoom <1-10> | mode <auto|fog|png> | labels <auto|on|off> | pin <name> | unpin | harvest <on|off> | save\n")
+      cecho("\n<yellow>[BatUI] Usage: worldmap | zoom <1-10> | mode <auto|fog|png> | labels <auto|on|off> | pin <name> | unpin | harvest <on|off> | save | export [file] | merge [file|dir]\n")
     end
   end)
   

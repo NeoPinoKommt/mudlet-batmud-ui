@@ -102,6 +102,8 @@ BatMUD_UI includes a floating continent map (`worldmap`) designed for effortless
 | **`worldmap unpin`** | Removes a custom map pin at your current overworld `(X, Y)` coordinates. |
 | **`worldmap harvest <on\|off>`** | Enables or disables passive background overworld terrain harvesting. |
 | **`worldmap save`** | Immediately saves explored overworld tiles and POIs to disk. |
+| **`worldmap export [path]`** | Exports all explored overworld tiles and POIs into a single portable `worldmap_export.lua` file (defaults to `BatMUD_UI_data/worldmap_export.lua`). |
+| **`worldmap merge [path]`** | Non-destructively merges a `worldmap_export.lua` file or another `BatMUD_UI_data` folder into your active overworld map (defaults to `BatMUD_UI_data/worldmap_export.lua`; adds missing tiles/POIs and upgrades night tiles to daytime without overwriting existing data). |
 | **`map`** | Sends `map` to BatMUD and captures the 21×13 glance grid (273 mob-free tiles) onto your overworld fog-of-war map. |
 | **`fkeys`** | Toggles the 12-box `F1`–`F12` macro strip at the top of the main window on or off (saved across sessions). |
 | **`fkeys <on\|off\|list\|help>`** | Explicitly shows/hides the `F1`–`F12` strip, lists all bound commands (`list`), or prints syntax help (`help`). |
