@@ -1,6 +1,6 @@
 BatUI = BatUI or {}
 BatUI.FKeys = BatUI.FKeys or { visible = true, bindings = {}, keyIds = {}, boxes = {}, flashTimers = {}, container = nil, editor = nil, editIdx = 1, editMod = "none" }
-BatUI.FKeysFile = getMudletHomeDir() .. "/BatMUD_UI_data/fkeys.lua"
+BatUI.FKeysFile = getMudletHomeDir() .. "/BatMUD_UI_data/fkey_binds.lua"
 local STYLE_IDLE = "QLabel { background-color: #181c24; border: 1px solid #323a48; border-radius: 3px; } QLabel:hover { background-color: #232936; border: 1px solid #5e81ac; }"
 local STYLE_FLASH = "QLabel { background-color: #2e5077; border: 1px solid #88c0d0; border-radius: 3px; }"
 local function getModOrder()
