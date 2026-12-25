@@ -50,15 +50,14 @@ function BatUI.exportMapper(customPath)
         local x, y, z = getRoomCoordinates(roomId)
         local exitsOut = {}
         for dirName, destId in pairs(getRoomExits(roomId) or {}) do
-          if idToKey[destId] then exitsOut[dirName] = idToKey[destId] end
+          if idToKey[tonumber(destId) or destId] then exitsOut[dirName] = idToKey[tonumber(destId) or destId] end
         end
         local specExitsOut = {}
-        if getSpecialExits then
-          for destId, cmds in pairs(getSpecialExits(roomId) or {}) do
-            if idToKey[destId] and type(cmds) == "table" then
-              for cmd, locked in pairs(cmds) do
-                table.insert(specExitsOut, { cmd = cmd, destKey = idToKey[destId], locked = (locked == "1" or locked == 1 or locked == true) })
-              end
+        if getSpecialExitsSwap then
+          for cmd, destId in pairs(getSpecialExitsSwap(roomId) or {}) do
+            local dId = tonumber(destId) or destId
+            if idToKey[dId] and type(cmd) == "string" and cmd ~= "" then
+              table.insert(specExitsOut, { cmd = cmd, destKey = idToKey[dId], locked = false })
             end
           end
         end
@@ -122,6 +121,11 @@ function BatUI.mergeMapper(customPath)
         local localId = keyToLocalId[r.key]
         if localId and roomExists(localId) then
           skippedRooms = skippedRooms + 1
+          if setRoomUserData and type(r.userData) == "table" then
+            for k, v in pairs(r.userData) do
+              if tostring(k) ~= "special_label_id" then setRoomUserData(localId, tostring(k), tostring(v)) end
+            end
+          end
           if r.batHash and BatUI.State and BatUI.State.location then BatUI.State.location.roomIds[r.batHash] = localId end
         else
           local newId = createRoomID()
@@ -133,7 +137,9 @@ function BatUI.mergeMapper(customPath)
           if setRoomChar and r.symbol and r.symbol ~= "" then setRoomChar(newId, r.symbol) end
           if setRoomWeight and r.weight then setRoomWeight(newId, r.weight) end
           if setRoomUserData and type(r.userData) == "table" then
-            for k, v in pairs(r.userData) do setRoomUserData(newId, tostring(k), tostring(v)) end
+            for k, v in pairs(r.userData) do
+              if tostring(k) ~= "special_label_id" then setRoomUserData(newId, tostring(k), tostring(v)) end
+            end
           end
           if setRoomUserData and r.batHash and r.batHash ~= "" then setRoomUserData(newId, "bat_hash", r.batHash) end
           keyToLocalId[r.key] = newId
@@ -156,13 +162,25 @@ function BatUI.mergeMapper(customPath)
             addedExits = addedExits + 1
           end
         end
-        local curSpec = getSpecialExits and getSpecialExits(srcId) or {}
+        local curSpec = getSpecialExitsSwap and getSpecialExitsSwap(srcId) or {}
         for _, sp in ipairs(r.specialExits or {}) do
           local destId = keyToLocalId[sp.destKey]
-          if destId and roomExists(destId) and sp.cmd and sp.cmd ~= "" and not (curSpec[destId] and curSpec[destId][sp.cmd] ~= nil) and addSpecialExit then
-            addSpecialExit(srcId, destId, sp.cmd)
-            addedExits = addedExits + 1
+          if destId and roomExists(destId) and sp.cmd and sp.cmd ~= "" then
+            if curSpec[sp.cmd] ~= destId and addSpecialExit then
+              addSpecialExit(srcId, destId, sp.cmd)
+              addedExits = addedExits + 1
+            end
+            if addCustomLine then
+              local tx, ty, tz = getRoomCoordinates(destId)
+              if tx and ty and tz then
+                if removeCustomLine then removeCustomLine(srcId, sp.cmd) end
+                addCustomLine(srcId, { { tx, ty, tz } }, sp.cmd, "dot line", { 136, 192, 208 }, false)
+              end
+            end
           end
+        end
+        if BatUI.refreshAreaLines then
+          BatUI.refreshAreaLines(getRoomArea(srcId))
         end
       end
     end

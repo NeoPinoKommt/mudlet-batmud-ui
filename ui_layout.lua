@@ -188,13 +188,30 @@ function BatUI.buildLayout()
   BatUI.GUI.protWin:echo("<span style='color:#616e88'>Active Effects: None</span>")
 
   -- 5. Dedicated MiniConsoles: Map, Channels, and Battle Spam
+  local function getBestMonoFont()
+    local fonts = getAvailableFonts()
+    for _, name in ipairs({
+      "Consolas",
+      "Cascadia Mono",
+      "DejaVu Sans Mono",
+      "Bitstream Vera Sans Mono",
+      "Liberation Mono",
+      "Menlo",
+    }) do
+      if fonts[name] then
+        return name
+      end
+    end
+    return "Monospace"
+  end
+
   BatUI.GUI.mapWin = Geyser.MiniConsole:new({
     name = "BatUI_MapWin",
     height = mapHeight .. "px",
     v_policy = Geyser.Fixed,
     autoWrap = false,
     color = "#0d0f12",
-    font = "Consolas",
+    font = getBestMonoFont(),
     fontSize = BatUI.mapFontSize,
   }, BatUI.GUI.sidebar)
 

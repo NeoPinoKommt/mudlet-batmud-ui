@@ -209,7 +209,7 @@ local function updateIndoorMapper(areaName, roomHash, moveDir, roomTitle, exitsC
   return set
 end
 
-local function updateRoomSpecialExitLabel(fromId)
+function BatUI.updateRoomSpecialExitLabel(fromId)
   if not fromId or not roomExists or not roomExists(fromId) or not getSpecialExitsSwap then return end
   local areaId = getRoomArea and getRoomArea(fromId)
   if not areaId or areaId <= 0 then return end
@@ -228,7 +228,7 @@ local function updateRoomSpecialExitLabel(fromId)
 
   if getRoomUserData and deleteMapLabel then
     local oldId = tonumber(getRoomUserData(fromId, "special_label_id"))
-    if oldId and oldId > 0 then
+    if oldId and oldId >= 0 then
       pcall(deleteMapLabel, areaId, oldId)
     end
   end
@@ -282,7 +282,7 @@ end
           addCustomLine(prevRoomId, { { tx, ty, tz } }, cleanMove, "dot line", { 136, 192, 208 }, false)
         end
       end
-      updateRoomSpecialExitLabel(prevRoomId)
+      BatUI.updateRoomSpecialExitLabel(prevRoomId)
     end
   end
 
@@ -332,9 +332,9 @@ function BatUI.refreshAreaLines(areaId)
       end
     end
   end
-  if not areaId or not getAreaRooms1 or not getSpecialExitsSwap or not addCustomLine then return end
+  if not areaId or not getAreaRooms or not getSpecialExitsSwap or not addCustomLine then return end
 
-  for _, fromId in ipairs(getAreaRooms1(areaId) or {}) do
+  for _, fromId in pairs(getAreaRooms(areaId) or {}) do
     local specials = getSpecialExitsSwap(fromId) or {}
     for cmd, toId in pairs(specials) do
       if type(toId) == "number" and roomExists(toId) then
@@ -347,7 +347,7 @@ function BatUI.refreshAreaLines(areaId)
         end
       end
     end
-    updateRoomSpecialExitLabel(fromId)
+    BatUI.updateRoomSpecialExitLabel(fromId)
   end
   updateMap()
 end
@@ -365,7 +365,7 @@ BatUI.mapLineWatcherId = tempTimer(0.1, function()
   if not areaId or areaId <= 0 then return end
 
   local changed = false
-  for _, rid in ipairs(getAreaRooms1(areaId) or {}) do
+  for _, rid in pairs(getAreaRooms(areaId) or {}) do
     local specials = getSpecialExitsSwap(rid)
     if specials and next(specials) then
       -- Track both source and destination room coordinates
