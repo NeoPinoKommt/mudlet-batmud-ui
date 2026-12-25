@@ -471,7 +471,7 @@ BatUI.Handlers = {
 
   -- 10: Channel & special stream routing (body already has C++ #RRGGBB tags for hecho)
   ["10"] = function(arg, body)
-    if arg == "spec_map" or arg == "map" then
+    if arg == "spec_map" then
       local displayBody = body:gsub("Loc:%s+", "")
       BatUI.GUI.mapWin:clear()
       BatUI.GUI.mapWin:hecho(displayBody)
