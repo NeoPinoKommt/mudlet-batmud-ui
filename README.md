@@ -23,9 +23,9 @@ Requires a Mudlet build with custom escape delimiters (PR #13345 - merged) and `
   * **Cons:** Hosted on a personal fork (`NeoPinoKommt/Mudlet` and created there on github workflows) rather than upstream `Mudlet/Mudlet`, and **unsigned** (on Windows, click **More info → Run anyway** on the SmartScreen prompt).
 
 * **Option 2 — Upstream Mudlet PR #13427 CI Builds (Windows / macOS / Linux x64):**
-  * [Download for Windows](https://make.mudlet.org/snapshots/d82880/Mudlet-5.1.0-testing-pr13427-6588554-windows-64.zip)
-  * [Download for macOS](https://make.mudlet.org/snapshots/2d71fd/Mudlet-5.1.0-testing-pr13427-6588554-arm64.dmg)
-  * [Download for Linux](https://make.mudlet.org/snapshots/2770ad/Mudlet-5.1.0-testing-pr13427-6588554-linux-x64.AppImage.tar)
+  * [Download for Windows](https://make.mudlet.org/snapshots/da9c52/Mudlet-5.1.0-testing-pr13427-f84d521-windows-64.zip)
+  * [Download for macOS](https://make.mudlet.org/snapshots/2c88c9/Mudlet-5.1.0-testing-pr13427-f84d521-arm64.dmg)
+  * [Download for Linux](https://make.mudlet.org/snapshots/d9428d/Mudlet-5.1.0-testing-pr13427-f84d521-linux-x64.AppImage.tar)
   * **Pros:** Built directly by upstream `Mudlet/Mudlet` CI and includes **macOS** and **Linux x64** builds.
   * **Cons:** GitHub Actions artifacts **expire after 90 days**, require a GitHub login if downloaded from Actions directly, and are also **unsigned** (SmartScreen prompt on Windows).
 
