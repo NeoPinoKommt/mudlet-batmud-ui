@@ -19,7 +19,7 @@ function BatUI.setMapFontSize(size)
   BatUI.mapFontSize = size
 
   local sideWidth = math.floor(size * 72)
-  local mapHeight = math.floor(size * 29)
+  local mapHeight = math.floor(size * 22)
 
   setBorderRight(sideWidth + 5)
   BatUI.GUI.bottomBar:resize("-" .. (sideWidth + 10) .. "px", "60px")
@@ -80,7 +80,7 @@ function BatUI.buildLayout()
   BatUI.loadConfig()
 
   local sideWidth = math.floor(BatUI.mapFontSize * 72)
-  local mapHeight = math.floor(BatUI.mapFontSize * 29)
+  local mapHeight = math.floor(BatUI.mapFontSize * 22)
 
   setBorderRight(sideWidth + 5)
   setBorderBottom(65)
