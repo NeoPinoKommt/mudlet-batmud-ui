@@ -17,8 +17,8 @@ A native Mudlet Geyser UI package for [BatMUD](https://bat.org) powered by BatMU
 Requires a Mudlet build with custom escape delimiters (PR #13345 - merged) and `TLabel` in-RAM pixel canvas support (PR #13427) (or **Mudlet 5.2.0+** once merged):
 
 * **Option 1 — Permanent Fork Release Builds (`v5.1.0-label-canvas`):**
-  * [Download for Windows x64 (`Mudlet-5.1.0-windows-64.zip`)](https://github.com/NeoPinoKommt/Mudlet/releases/download/v5.1.0-label-canvas/Mudlet-5.1.0-windows-64.zip)
-  * [Download for Raspberry Pi 500+ / Linux ARM64 (`Mudlet-5.1.0-linux-arm64.tar.gz`)](https://github.com/NeoPinoKommt/Mudlet/releases/download/v5.1.0-label-canvas/Mudlet-5.1.0-linux-arm64.tar.gz)
+  * [Download for Windows x64 (`Mudlet-5.1.0-windows-64.zip`)](https://github.com/NeoPinoKommt/Mudlet/releases/download/v5.1.0-label-canvas.2/Mudlet-5.1.0-windows-64.zip)
+  * [Download for Raspberry Pi 500+ / Linux ARM64 (`Mudlet-5.1.0-linux-arm64.tar.gz`)](https://github.com/NeoPinoKommt/Mudlet/releases/download/v5.1.0-label-canvas.2/Mudlet-5.1.0-linux-arm64.tar.gz)
   * **Pros:** Direct 1-click downloads that **never expire**, require no GitHub account login, and include a pre-built Raspberry Pi 500+ (`arm64`) binary.
   * **Cons:** Hosted on a personal fork (`NeoPinoKommt/Mudlet` and created there on github workflows) rather than upstream `Mudlet/Mudlet`, and **unsigned** (on Windows, click **More info → Run anyway** on the SmartScreen prompt).
 
