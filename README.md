@@ -109,9 +109,12 @@ BatMUD_UI includes a floating continent map (`worldmap`) designed for effortless
 | **`fkeys <on\|off\|list\|help>`** | Explicitly shows/hides the `F1`–`F12` strip, lists all bound commands (`list`), or prints syntax help (`help`). |
 | **`fkey <1-12> <cmd\|lua:...\|clear>`** | Binds a MUD command (`;` separates multiple commands) or inline Lua (`lua:...`) to `F1`–`F12`, or clears it (`clear`). Also supports `fkey shift <1-12> ...`, `fkey ctrl <1-12> ...`, and `fkey ctrl+shift <1-12> ...` (or right-click any `F1`–`F12` box to edit inline). |
 
-## License & Disclosure
-- Released under the **MIT License**.
-- Built with assistance from Google Gemini and tested live on BatMUD.
+### World Map Zoom Behavior
+
+When you zoom far out on the World Map (`worldmap`) to view an entire continent, you may notice a single brief pause (around `0.1–0.3s`) the first time you pass the overview zoom threshold (`0.35x`):
+
+- **Why this design:** Shrinking the `8×8` map tiles directly at far zoom can look jagged, so the effort is to generate a smoother overview image for far zooms and full-continent viewing. That smoothed overview takes a brief moment to calculate once, and is then kept in memory so panning and zooming across already-explored areas do not need to recalculate it.
+- **Exploring new areas:** If you walk into brand-new, unexplored rooms while still zoomed way out (`below 0.35x`), the overview image has to recalculate on each new step. Zoom back in (`0.35x` or closer) when exploring uncharted territory so new rooms draw directly without recalculating the overview—and once an area is already explored, the map can stay at any zoom level with no extra overview calculations.
 
 ## Worldmap Architecture, 2D Mapper Integration & Performance Notes
 
@@ -120,3 +123,7 @@ BatMUD_UI includes a floating continent map (`worldmap`) designed for effortless
 * **2D Mapper Integration & Color-Coded Markers:** Locations with mapped indoor rooms in Mudlet's 2D Mapper (`Alt+M`) display their text labels in **cyan**, while overworld-only regions and custom pins remain **gold**. Left double-clicking a cyan marker opens the 2D Mapper directly at that location's entry or gatehouse room (`roomId` linked automatically when stepping indoors; note that BatMUD cities use `REALM_MAP` for city streets, so only their gatehouse/entrance room appears in `Alt+M`).
 * **Mouse Panning & Marker Removal:** Drag with either the **left** or **right** mouse button to pan (`> 3 px` drag threshold prevents accidental clicks). Left double-clicking an empty wilderness tile drops a personal `◆ Pin (x, y)` marker, and **right double-clicking** any marker removes it from `world_pois.lua` without affecting your saved `Alt+M` 2D Mapper rooms (revisiting the location re-links its 2D map automatically).
 * **Initial Warm-up Behavior:** On the very first zoom-out on a continent, you may notice a brief one-time micro-stutter while Mudlet allocates the `25` pooled `QLabel` widgets and builds the C++ quarter-scale mipmap cache (`mCanvasQuarterCache` for `zoom < 0.5`). Once warmed up, subsequent panning and zooming reuse those cached buffers with zero per-frame allocations.
+
+## License & Disclosure
+- Released under the **MIT License**.
+- Built with assistance from Google Gemini and tested live on BatMUD.
