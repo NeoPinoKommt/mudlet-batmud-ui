@@ -1,3 +1,4 @@
+pcall(dofile, getMudletHomeDir() .. "/BatMUD_UI/config.lua")
 BatUI = BatUI or {}
 
 function BatUI.init()

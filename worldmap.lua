@@ -23,9 +23,25 @@ BatUI.WorldMapTilesetFile = BatUI.WorldMapDir .. "/world_tileset.png"
 BatUI.WorldMapPoiSpriteFile = BatUI.WorldMapDir .. "/world_poi_sprite.png"
 
 local CANVAS_NAME = "BatUI_WorldMapCanvas"
+local OVERVIEW_CANVAS_NAME = "BatUI_WM_OverviewCanvas"
 local POI_CANVAS_NAME = "BatUI_WM_PoiCanvas"
 local MAX_POI_TEXT_LABELS = 25
 local TILE_SIZE = 8
+local OVERVIEW_TILE_SIZE = 2
+local ATLAS_CHAR_INDEX = {}
+local ROAD_CHARS = { ["+"] = true, ["-"] = true, ["|"] = true, ["/"] = true, ["\\"] = true }
+
+local function getOverviewTileSrc(ch, rowIdx)
+  local style = BatUI.worldmapOverviewStyle or "solid"
+  if style == "glyph" then
+    local colIdx = ATLAS_CHAR_INDEX[ch] or 0
+    return colIdx * TILE_SIZE + 2, rowIdx * TILE_SIZE + 2
+  end
+  if ROAD_CHARS[ch] then
+    return 2, rowIdx * TILE_SIZE + 2
+  end
+  return 15 * TILE_SIZE + 2, rowIdx * TILE_SIZE + 2
+end
 
 function BatUI.getActiveMapKey()
   local loc = BatUI.State and BatUI.State.location
@@ -60,7 +76,9 @@ function BatUI.flushActiveCanvasPng()
   if not BatUI.WorldMap.dirty[cont] then return end
   BatUI.ensureWorldMapDirs()
   local outPng = string.format("%s/world_%s.png", BatUI.WorldMapDir, cont)
+  local outOverviewPng = string.format("%s/world_%s_overview.png", BatUI.WorldMapDir, cont)
   saveLabelCanvas(CANVAS_NAME, outPng)
+  saveLabelCanvas(OVERVIEW_CANVAS_NAME, outOverviewPng)
   BatUI.WorldMap.dirty[cont] = false
 end
 
@@ -234,7 +252,6 @@ local ATLAS_CHARS = {
   "s", "S", "h", "H", "b", "B", "j", "J", "t", "T", "c", "C", "v", "V", "d", "D", "p", "P",
   "g", "G", "w", "W", "m", "M", "x", "o", "%", "&", "@", "!", "*", "y"
 }
-local ATLAS_CHAR_INDEX = {}
 for idx, ch in ipairs(ATLAS_CHARS) do
   ATLAS_CHAR_INDEX[ch] = idx - 1
 end
@@ -696,6 +713,8 @@ function BatUI.paintSingleWorldTile(cont, x, y, rawVal)
   local destX, destY = BatUI.tileToCanvasPx(cont, x, y)
 
   if blitLabelTile(CANVAS_NAME, destX, destY, BatUI.WorldMapTilesetFile, colIdx * TILE_SIZE, rowIdx * TILE_SIZE, TILE_SIZE, TILE_SIZE) then
+    local ovSrcX, ovSrcY = getOverviewTileSrc(ch, rowIdx)
+    blitLabelTile(OVERVIEW_CANVAS_NAME, (x - b.ox) * OVERVIEW_TILE_SIZE, (y - b.oy) * OVERVIEW_TILE_SIZE, BatUI.WorldMapTilesetFile, ovSrcX, ovSrcY, OVERVIEW_TILE_SIZE, OVERVIEW_TILE_SIZE)
     BatUI.WorldMap.painted[cont][x][y] = rawVal
   end
 end
@@ -704,8 +723,9 @@ function BatUI.loadContinentIntoCanvas(cont, forceRepaint)
   cont = (cont or ""):lower()
   if cont == "" or not BatUI.WorldMap.canvasCreated then return end
 
-  if next(BatUI.WorldMap.tiles) == nil and BatUI.loadWorldMap then
+  if not BatUI.WorldMap.tilesLoaded and BatUI.loadWorldMap then
     BatUI.loadWorldMap()
+    BatUI.WorldMap.tilesLoaded = true
   end
 
   if BatUI.WorldMap.activeCont and BatUI.WorldMap.activeCont ~= cont then
@@ -715,11 +735,14 @@ function BatUI.loadContinentIntoCanvas(cont, forceRepaint)
   local mode = BatUI.WorldMap.mode or "auto"
   local userPng = string.format("%s/%s.png", BatUI.WorldMapUserPngDir, cont)
   local fogPng = string.format("%s/world_%s.png", BatUI.WorldMapDir, cont)
+  local overviewPng = string.format("%s/world_%s_overview.png", BatUI.WorldMapDir, cont)
 
   if (mode == "png" or (mode == "auto" and io.exists(userPng))) and io.exists(userPng) then
     BatUI.WorldMap.bounds = BatUI.WorldMap.bounds or {}
     BatUI.WorldMap.bounds[cont] = { ox = 0, oy = 0, w = MAX_CANVAS_TILES, h = MAX_CANVAS_TILES }
     setLabelCanvas(CANVAS_NAME, userPng)
+    if BatUI.GUI.worldMapOverviewCanvas then BatUI.GUI.worldMapOverviewCanvas:hide() end
+    if BatUI.GUI.worldMapCanvas then BatUI.GUI.worldMapCanvas:show() end
     BatUI.WorldMap.activeCont = cont
     BatUI.WorldMap.usingUserPng = true
     BatUI.rebakePoiOverlay(cont)
@@ -735,14 +758,20 @@ function BatUI.loadContinentIntoCanvas(cont, forceRepaint)
   BatUI.WorldMap.bounds[cont] = { ox = ox, oy = oy, w = maxTilesX, h = maxTilesY }
   local canvasPxW = maxTilesX * TILE_SIZE
   local canvasPxH = maxTilesY * TILE_SIZE
+  local ovPxW = maxTilesX * OVERVIEW_TILE_SIZE
+  local ovPxH = maxTilesY * OVERVIEW_TILE_SIZE
 
   BatUI.WorldMap.usingUserPng = false
-  local needsFullBake = forceRepaint or originChanged or not io.exists(fogPng)
+  local ovStyle = BatUI.worldmapOverviewStyle or "solid"
+  local needsFullBake = forceRepaint or originChanged or (not io.exists(fogPng)) or (not io.exists(overviewPng)) or (BatUI.WorldMap.lastOvStyle ~= ovStyle)
   if not needsFullBake then
     setLabelCanvas(CANVAS_NAME, fogPng)
+    setLabelCanvas(OVERVIEW_CANVAS_NAME, overviewPng)
   else
     setLabelCanvas(CANVAS_NAME, canvasPxW, canvasPxH)
+    setLabelCanvas(OVERVIEW_CANVAS_NAME, ovPxW, ovPxH)
   end
+  BatUI.WorldMap.lastOvStyle = ovStyle
 
   BatUI.WorldMap.activeCont = cont
   BatUI.WorldMap.painted[cont] = {}
@@ -754,6 +783,7 @@ function BatUI.loadContinentIntoCanvas(cont, forceRepaint)
       local nx = tonumber(tx)
       if nx and nx >= ox and nx < (ox + maxTilesX) and type(colTbl) == "table" then
         local destX = (nx - ox) * TILE_SIZE
+        local ovDestX = (nx - ox) * OVERVIEW_TILE_SIZE
         for ty, rawVal in pairs(colTbl) do
           local ny = tonumber(ty)
           if ny and ny >= oy and ny < (oy + maxTilesY) and type(rawVal) == "string" then
@@ -762,6 +792,8 @@ function BatUI.loadContinentIntoCanvas(cont, forceRepaint)
             local colIdx = ATLAS_CHAR_INDEX[ch] or 0
             local rowIdx = nearestAtlasColorRow(hex)
             blitLabelTile(CANVAS_NAME, destX, (ny - oy) * TILE_SIZE, BatUI.WorldMapTilesetFile, colIdx * TILE_SIZE, rowIdx * TILE_SIZE, TILE_SIZE, TILE_SIZE)
+            local ovSrcX, ovSrcY = getOverviewTileSrc(ch, rowIdx)
+            blitLabelTile(OVERVIEW_CANVAS_NAME, ovDestX, (ny - oy) * OVERVIEW_TILE_SIZE, BatUI.WorldMapTilesetFile, ovSrcX, ovSrcY, OVERVIEW_TILE_SIZE, OVERVIEW_TILE_SIZE)
             BatUI.WorldMap.painted[cont][nx] = BatUI.WorldMap.painted[cont][nx] or {}
             BatUI.WorldMap.painted[cont][nx][ny] = rawVal
             bakedAny = true
@@ -771,11 +803,34 @@ function BatUI.loadContinentIntoCanvas(cont, forceRepaint)
     end
     if bakedAny then
       BatUI.WorldMap.dirty[cont] = true
+      BatUI.flushActiveCanvasPng()
     end
   end
 
   BatUI.rebakePoiOverlay(cont)
   BatUI.syncWorldMapMarkers(cont)
+end
+
+local function syncLayerViews()
+  local cx = BatUI.WorldMap.camX
+  local cy = BatUI.WorldMap.camY
+  local z = BatUI.WorldMap.zoom
+  local ovThresh = BatUI.worldmapOverviewZoom or 0.25
+  local useOv = (not BatUI.WorldMap.usingUserPng) and (ovThresh > 0) and (z <= ovThresh)
+  if useOv then
+    local ovScale = OVERVIEW_TILE_SIZE / TILE_SIZE
+    setLabelCanvasView(OVERVIEW_CANVAS_NAME, cx * ovScale, cy * ovScale, z / ovScale)
+    if BatUI.GUI.worldMapOverviewCanvas then BatUI.GUI.worldMapOverviewCanvas:show() end
+    if BatUI.GUI.worldMapCanvas then BatUI.GUI.worldMapCanvas:hide() end
+  else
+    setLabelCanvasView(CANVAS_NAME, cx, cy, z)
+    if BatUI.GUI.worldMapCanvas then BatUI.GUI.worldMapCanvas:show() end
+    if BatUI.GUI.worldMapOverviewCanvas then BatUI.GUI.worldMapOverviewCanvas:hide() end
+  end
+  setLabelCanvasView(POI_CANVAS_NAME, cx, cy, z)
+  if BatUI.syncWorldMapMarkers and BatUI.WorldMap.activeCont then
+    BatUI.syncWorldMapMarkers(BatUI.WorldMap.activeCont)
+  end
 end
 
 local function applyCanvasView(cx, cy, zoom, immediate)
@@ -787,22 +842,14 @@ local function applyCanvasView(cx, cy, zoom, immediate)
       killTimer(BatUI.WorldMap.viewTimerId)
       BatUI.WorldMap.viewTimerId = nil
     end
-    setLabelCanvasView(CANVAS_NAME, BatUI.WorldMap.camX, BatUI.WorldMap.camY, BatUI.WorldMap.zoom)
-    setLabelCanvasView(POI_CANVAS_NAME, BatUI.WorldMap.camX, BatUI.WorldMap.camY, BatUI.WorldMap.zoom)
-    if BatUI.syncWorldMapMarkers and BatUI.WorldMap.activeCont then
-      BatUI.syncWorldMapMarkers(BatUI.WorldMap.activeCont)
-    end
+    syncLayerViews()
     return
   end
   if not BatUI.WorldMap.viewTimerId then
     BatUI.WorldMap.viewTimerId = tempTimer(0.016, function()
       BatUI.WorldMap.viewTimerId = nil
       if BatUI.WorldMap.visible and BatUI.WorldMap.camX and BatUI.WorldMap.camY then
-        setLabelCanvasView(CANVAS_NAME, BatUI.WorldMap.camX, BatUI.WorldMap.camY, BatUI.WorldMap.zoom)
-        setLabelCanvasView(POI_CANVAS_NAME, BatUI.WorldMap.camX, BatUI.WorldMap.camY, BatUI.WorldMap.zoom)
-        if BatUI.syncWorldMapMarkers and BatUI.WorldMap.activeCont then
-          BatUI.syncWorldMapMarkers(BatUI.WorldMap.activeCont)
-        end
+        syncLayerViews()
       end
     end)
   end
@@ -1098,11 +1145,18 @@ function BatUI.buildWorldMapWindow()
     width = (winW - 4) .. "px", height = (winH - 32) .. "px",
   }, BatUI.GUI.worldMapWin)
   BatUI.GUI.worldMapCanvas:setStyleSheet("background-color: #16181d;")
+  BatUI.GUI.worldMapOverviewCanvas = Geyser.Label:new({
+    name = OVERVIEW_CANVAS_NAME,
+    x = "2px", y = "30px",
+    width = (winW - 4) .. "px", height = (winH - 32) .. "px",
+  }, BatUI.GUI.worldMapWin)
+  BatUI.GUI.worldMapOverviewCanvas:setStyleSheet("background-color: #16181d;")
+  BatUI.GUI.worldMapOverviewCanvas:hide()
   BatUI.GUI.worldMapPoiCanvas = Geyser.Label:new({
     name = POI_CANVAS_NAME,
-    x = 0, y = 0,
-    width = "100%", height = "100%",
-  }, BatUI.GUI.worldMapCanvas)
+    x = "2px", y = "30px",
+    width = (winW - 4) .. "px", height = (winH - 32) .. "px",
+  }, BatUI.GUI.worldMapWin)
   BatUI.GUI.worldMapPoiCanvas:setStyleSheet("QLabel { background: transparent; background-color: rgba(0, 0, 0, 0); border: none; }")
   BatUI.WorldMap.canvasCreated = true
 
@@ -1149,7 +1203,7 @@ function BatUI.buildWorldMapWindow()
     if wasPan then return end
 
     local cont = BatUI.WorldMap.activeCont or "laenor"
-    local mapX, mapY = getLabelCanvasCoord(CANVAS_NAME, event.x, event.y)
+    local mapX, mapY = getLabelCanvasCoord(POI_CANVAS_NAME, event.x, event.y)
     if not mapX or not mapY then return end
     local tx, ty = BatUI.canvasPxToTile(cont, mapX, mapY)
     local now = os.clock()
@@ -1216,9 +1270,9 @@ function BatUI.buildWorldMapWindow()
     local z = BatUI.WorldMap.zoom or 3
     local delta = event.angleDeltaY or event.y or 0
     if delta > 0 then
-      z = math.min(16, z * 1.25)
+      z = math.min(BatUI.worldmapMaxZoom or 16, z * 1.25)
     elseif delta < 0 then
-      z = math.max(0.12, z / 1.25)
+      z = math.max(BatUI.worldmapMinZoom or 0.12, z / 1.25)
     end
     local cx = BatUI.WorldMap.camX or 0
     local cy = BatUI.WorldMap.camY or 0
@@ -1398,7 +1452,9 @@ function BatUI.mergeWorldMap(srcPath)
   for cKey, _ in pairs(touchedConts) do
     BatUI.WorldMap.dirty[cKey] = true
     local cachedPng = string.format("%s/world_%s.png", BatUI.WorldMapDir, cKey)
+    local cachedOvPng = string.format("%s/world_%s_overview.png", BatUI.WorldMapDir, cKey)
     if io.exists(cachedPng) then os.remove(cachedPng) end
+    if io.exists(cachedOvPng) then os.remove(cachedOvPng) end
   end
   if BatUI.WorldMap.activeCont and touchedConts[BatUI.WorldMap.activeCont] then BatUI.WorldMap.canvasCreated = false; BatUI.WorldMap.canvasCont = nil end
   BatUI.saveWorldMap()
